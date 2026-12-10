@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   acknowledgedSchema, apiFailureSchema, apiSuccessSchema, audioTokenSchema,
-  buddySchema, invitationSchema, languageFallbackDelayMs, stateSchema,
+  buddySchema, invitationSchema, stateSchema,
 } from "@showup/shared";
 import { TokenVerifier } from "livekit-server-sdk";
 import { unstable_startWorker } from "wrangler";
@@ -493,27 +493,15 @@ test("three concurrent remote searches reserve only one eligible pair", async ()
   assert.equal((await state(api("remote3", "state"))).activity.reason, "declined");
 });
 
-test("searches with different language preferences pair automatically on renewal", { timeout: 30_000 }, async () => {
+test("different language preferences pair immediately when the second search joins", async () => {
   const actors = ["fallback1", "fallback2"];
   const profiles = await Promise.all([onboard(actors[0], "Hindi"), onboard(actors[1], "English")]);
-  const searches = await Promise.all(actors.map((actor, index) => state(post(actor, "queue", {
-    joinVersion: profiles[index].queueJoinVersion,
-    allowRemote: true,
-    durationMinutes: index === 0 ? 10 : 20,
-  }))));
-  assert.deepEqual(searches.map(({ activity }) => activity.status), ["searching", "searching"]);
-
-  const deadline = Date.parse(searches[0].activity.queuedAt) + languageFallbackDelayMs + 3000;
-  let current = searches[0];
-  while (current.activity.status === "searching" && Date.now() < deadline) {
-    await setTimeout(1000);
-    await state(post(actors[1], "queue/renew", { searchId: searches[1].activity.searchId }));
-    current = await state(api(actors[0], "state"));
-    if (current.activity.status === "searching") {
-      current = await state(post(actors[0], "queue/renew", { searchId: searches[0].activity.searchId }));
-    }
-  }
-  const other = await state(api(actors[1], "state"));
+  const firstSearch = await state(post(actors[0], "queue", { ...queueInput(profiles[0].queueJoinVersion), allowRemote: true }));
+  assert.equal(firstSearch.activity.status, "searching");
+  const other = await state(post(actors[1], "queue", {
+    joinVersion: profiles[1].queueJoinVersion, allowRemote: true, durationMinutes: 20,
+  }));
+  const current = await state(api(actors[0], "state"));
   assert.deepEqual([current.activity.status, other.activity.status], ["matched", "matched"]);
   assert.equal(current.activity.match.id, other.activity.match.id);
   for (const { activity: { match } } of [current, other]) {

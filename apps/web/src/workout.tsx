@@ -1,6 +1,6 @@
 import { ArrowRight, Clock3, Globe, Repeat2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { languageFallbackDelayMs, workoutLanguageName } from "@showup/shared";
+import { workoutLanguageName } from "@showup/shared";
 import type { AcceptSessionInput, Activity, EndedActivity, Match, QueueInput, State } from "@showup/shared";
 import { errorMessage } from "./api";
 import type { ShowUpClient } from "./api";
@@ -47,7 +47,7 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
           </label>
           <p className="support" id="remote-help">Outside a shared gym visit, both people need to allow remote matches.</p>
         </div>
-        <p className="support" id="search-language">We’ll look for companions who prefer {preferredLanguage} first, then include people with other preferences.</p>
+        <p className="support" id="search-language">We prioritize companions who prefer {preferredLanguage} and can also match you with other available people.</p>
         <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion} aria-describedby="search-language">Find a companion <Icon as={ArrowRight} /></Button>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
@@ -66,10 +66,7 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
   const [stopRequested, setStopRequested] = useState(false);
   const [cancelling, setCancelling] = useState<"cancel" | "solo">();
   const searchId = activity.searchId;
-  const [{ firstRenewalDelay, languageRenewalDelay }] = useState(() => ({
-    firstRenewalDelay: Math.min(20_000, Math.max(0, Date.parse(activity.expiresAt) - clock.serverTime - 5000)),
-    languageRenewalDelay: Math.max(0, Date.parse(activity.queuedAt) + languageFallbackDelayMs - clock.serverTime),
-  }));
+  const [firstRenewalDelay] = useState(() => Math.min(20_000, Math.max(0, Date.parse(activity.expiresAt) - clock.serverTime - 5000)));
 
   useEffect(() => {
     let active = true;
@@ -86,24 +83,20 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       void renew();
       interval = window.setInterval(() => void renew(), 20_000);
     }, firstRenewalDelay);
-    const languageRenewal = languageRenewalDelay === firstRenewalDelay ? undefined
-      : window.setTimeout(() => void renew(), languageRenewalDelay);
     const foreground = () => { if (!document.hidden) void renew(); };
     document.addEventListener("visibilitychange", foreground);
     window.addEventListener("online", foreground);
     return () => {
       active = false;
       window.clearTimeout(first);
-      window.clearTimeout(languageRenewal);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", foreground);
     };
-  }, [stopRequested, change, client, firstRenewalDelay, languageRenewalDelay, refresh, searchId]);
+  }, [stopRequested, change, client, firstRenewalDelay, refresh, searchId]);
 
   const now = useServerNow(clock);
   const expired = now >= Date.parse(activity.expiresAt);
-  const widened = now - Date.parse(activity.queuedAt) >= languageFallbackDelayMs;
 
   useEffect(() => {
     if (expired) void refresh();
@@ -131,8 +124,7 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       <div className="screen-intro">
         <h1 tabIndex={-1}>Finding a companion</h1>
         <p role="status">{stale ? "Reconnecting to match updates…" : expired ? "Checking search status…"
-          : widened ? "Still looking. Your search now includes other language preferences."
-          : "Looking for someone who shares your preferred language."}</p>
+          : "Looking for an available companion."}</p>
       </div>
       <dl className="details">
         <div><dt><Icon as={Clock3} /> Duration</dt><dd>Up to {activity.queue.durationMinutes} min</dd></div>

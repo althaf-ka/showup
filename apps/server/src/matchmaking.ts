@@ -1,4 +1,4 @@
-import { languageFallbackDelayMs, workoutLanguageName } from "@showup/shared";
+import { workoutLanguageName } from "@showup/shared";
 
 export type MatchCandidate = {
   id: string;
@@ -20,10 +20,6 @@ type Match = {
   availableModes: ("audio" | "in_person")[];
 };
 
-function searchLanguages(member: MatchCandidate, primary: string, widened: boolean): string[] {
-  return widened ? [primary, ...(member.fallbackLanguages ?? [])] : [primary];
-}
-
 function hasActiveVisit(candidate: MatchCandidate, now: number): boolean {
   return (
     candidate.gymId !== null &&
@@ -40,8 +36,7 @@ export function chooseMatch(
 ): Match | null {
   const callerHasActiveVisit = hasActiveVisit(caller, now);
   const callerLanguage = workoutLanguageName(caller.language);
-  const callerWidened = now - caller.queuedAt >= languageFallbackDelayMs;
-  const callerLanguages = searchLanguages(caller, callerLanguage, callerWidened);
+  const callerLanguages = [callerLanguage, ...(caller.fallbackLanguages ?? [])];
   let bestMatch: Match | null = null;
   let bestPriority = Infinity;
 
@@ -54,10 +49,8 @@ export function chooseMatch(
     }
 
     const candidateLanguage = workoutLanguageName(candidate.language);
-    const candidateWidened = now - candidate.queuedAt >= languageFallbackDelayMs;
-    const candidateLanguages = searchLanguages(candidate, candidateLanguage, candidateWidened);
+    const candidateLanguages = [candidateLanguage, ...(candidate.fallbackLanguages ?? [])];
     const sharedLanguage = callerLanguages.find((language) => candidateLanguages.includes(language)) ?? null;
-    if (sharedLanguage === null && !(callerWidened && candidateWidened)) continue;
 
     const primaryLanguage = callerLanguage === candidateLanguage;
     const gymPriority = sharedVisit ? 0 : sameGym ? 1 : 2;

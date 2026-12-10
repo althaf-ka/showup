@@ -8,7 +8,6 @@ const durationMinutes = z.literal([10, 15, 20]);
 const sessionMode = z.enum(["audio", "in_person"]);
 
 export const workoutLanguages = ["English", "Hindi", "Malayalam", "Spanish", "French"] as const;
-export const languageFallbackDelayMs = 5_000;
 
 const languageNames = new Map([
   ["en", "English"], ["hi", "Hindi"], ["ml", "Malayalam"], ["es", "Spanish"], ["fr", "French"],
@@ -77,7 +76,7 @@ export type GymVisit = z.infer<typeof gymVisitSchema>;
 export const queueInputSchema = z.strictObject({
   durationMinutes,
   allowRemote: z.boolean(),
-  // Existing clients may still send selected languages. New clients widen automatically.
+  // Existing clients may still send selected languages. New clients use the profile language preference.
   fallbackLanguages: z.array(z.enum(workoutLanguages)).max(workoutLanguages.length).optional(),
 });
 export type QueueInput = z.infer<typeof queueInputSchema>;
