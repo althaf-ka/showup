@@ -21,7 +21,7 @@
 | `POST /gym-visits/check-in` | `{ checkInVersion, gymCode? }` | `State` |
 | `POST /gym-visits/checkout` | `{ visitId }` | `State` |
 | `POST /gym-visits/extend` | `{ visitId, visitVersion }` | `State` |
-| `POST /queue` | `{ durationMinutes, allowRemote, joinVersion }` | `State` |
+| `POST /queue` | `{ durationMinutes, allowRemote, joinVersion, fallbackLanguages? }` | `State` |
 | `POST /queue/renew` | `{ searchId }` | `State` |
 | `POST /queue/cancel` | `{ searchId }` | `State` |
 | `POST /sessions/:id/accept` | `{ mode }` | `State` |
@@ -47,11 +47,11 @@
 | `Profile` | `id`, `displayName`, nullable `imageUrl`, `language`, nullable `gymId`. |
 | `GymVisit` | `id`, `gymId`, `checkedInAt`, `expiresAt`, `version`. |
 | Idle activity | `{ status: "idle" }`. |
-| Searching activity | `{ status: "searching", queue: { durationMinutes, allowRemote }, queuedAt, searchId, expiresAt }`. |
+| Searching activity | `{ status: "searching", queue: { durationMinutes, allowRemote, fallbackLanguages? }, queuedAt, searchId, expiresAt }`. |
 | Matched activity | `{ status: "matched", match: Match }`. |
 | Active activity | `{ status: "active", session: Session }`. |
 | `EndedActivity` | `{ status: "ended", match: Match, startedAt, endedAt, reason, feedbackUntil }`. `startedAt` and `feedbackUntil` can be null. Reasons are `completed`, `declined`, `expired`, `left` and `failed`. `lastSession` holds the most recent ended activity even during a new search or workout. |
-| `Match` | `id`, `companion`, `durationMinutes`, `sameGym` (shared non-null membership), `matchedAt`, `acceptBy`, `availableModes` and nullable `yourAcceptedMode` and `companionAcceptedMode`. |
+| `Match` | `id`, `companion`, `durationMinutes`, nullable `sharedLanguage` (selected language for a queue match, null for invitation and legacy sessions), `sameGym` (shared non-null membership), `matchedAt`, `acceptBy`, `availableModes` and nullable `yourAcceptedMode` and `companionAcceptedMode`. |
 | `Session` | `Match` fields plus `mode`, `startedAt` and `scheduledEndAt`. Keeps the match ID. |
 | `AudioToken` | `url`, `roomName`, `token`, `expiresAt`. |
 | `Buddy` | Relationship `id`, `companion`, `connectedAt`. |
@@ -66,7 +66,9 @@
 ### Queue and workout
 
 - Start with `queueJoinVersion` as `joinVersion`. Reuse the same version and body to retry. A duplicate for the current search keeps its original place and expiry. After that search is gone, the version returns a conflict. Renew only the named search. Cancel is idempotent and an old search ID cannot cancel a newer search.
-- The search lease defaults to 60 seconds. Poll state about every two seconds and renew around every 20 seconds while search is explicitly enabled. Polling does not renew. The server ranks eligible same-visit, same-community and remote candidates in that order, then oldest first. Language and duration must match. Outside a shared active visit, queue matches require bilateral remote opt-in. In-person acceptance requires an active shared visit and both users choosing that mode.
+- The search lease defaults to 60 seconds. Poll state about every two seconds and renew around every 20 seconds while search is explicitly enabled. Polling does not renew. Candidates are evaluated on joining or renewing a search.
+- Each search starts with the profile's preferred language. After 20 seconds, that search can also use the languages its user selected in `fallbackLanguages` (English, Hindi, Malayalam, Spanish or French). Omission or an empty list keeps the search limited to the preferred language. A pair must share an eligible language. This list belongs to the search and is visible only to its user. Both participants see the selected shared language and duration before accepting.
+- The server prefers pairs that share their primary language, then a shared visit, shared gym community and remote pairing in that order. Within each group it prefers an exact duration, then the oldest search. Different durations use the shorter choice. Outside a shared active visit, queue matches require bilateral remote opt-in. In-person acceptance requires an active shared visit and both users choosing that mode.
 - The acceptance window defaults to 30 seconds. A pending participant can change their mode until both agree. The second matching acceptance starts the timer. Decline, end and timeout release both reservations without requeueing. A stale terminal-session mutation cannot change a newer workout. A visit ending does not terminate agreed audio.
 - Request an audio token only after mutual audio acceptance and an explicit media join or reconnect action. Tokens expire in at most 60 seconds and no later than the workout deadline. Start muted. At end, block or deadline, the Worker denies fresh tokens and schedules room revocation and deletion. A provider outage can delay disconnection. Use explicit leave and the workout deadline as the fallback when the media client disconnects.
 

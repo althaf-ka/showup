@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { languageFallbackDelayMs } from "@showup/shared";
 import { chooseMatch } from "../src/matchmaking.ts";
 
 const now = 1000;
@@ -26,17 +27,33 @@ function checkedIn(id, overrides = {}) {
   });
 }
 
-test("requires another user with the exact language and duration", () => {
+test("requires another user and uses the shorter duration", () => {
   const caller = checkedIn("caller");
-  const incompatible = [
-    checkedIn("caller"),
-    checkedIn("other-language", { language: "EN" }),
-    checkedIn("shorter", { durationMinutes: 10 }),
-    checkedIn("longer", { durationMinutes: 20 }),
-  ];
+  const shorter = checkedIn("shorter", { language: "English", durationMinutes: 10 });
+  const exact = checkedIn("exact", { queuedAt: now - 1 });
 
   assert.equal(chooseMatch(caller, [], now), null);
-  assert.equal(chooseMatch(caller, incompatible, now), null);
+  assert.equal(chooseMatch(caller, [caller, checkedIn("other-language", { language: "hi" })], now), null);
+  assert.equal(chooseMatch(caller, [shorter], now)?.durationMinutes, 10);
+  assert.equal(chooseMatch(shorter, [caller], now)?.durationMinutes, 10);
+  assert.equal(chooseMatch(caller, [shorter, exact], now)?.candidate, exact);
+});
+
+test("widens language only after each user who needs their fallback has waited", () => {
+  const caller = member("caller", {
+    fallbackLanguages: ["Hindi", "Spanish"], queuedAt: now - languageFallbackDelayMs,
+  });
+  const hindi = member("hindi", { language: "hi" });
+  const french = member("french", { language: "fr", fallbackLanguages: ["Spanish"] });
+  const preferred = member("preferred", { gymId: "gym-b" });
+
+  assert.equal(chooseMatch(caller, [hindi], now - 1), null);
+  assert.equal(chooseMatch(caller, [hindi], now)?.sharedLanguage, "Hindi");
+  assert.equal(chooseMatch(hindi, [caller], now)?.sharedLanguage, "Hindi");
+  assert.equal(chooseMatch(caller, [french], now), null);
+  assert.equal(chooseMatch({ ...caller, allowRemote: false }, [hindi], now), null);
+  assert.equal(chooseMatch(caller, [french], french.queuedAt + languageFallbackDelayMs)?.sharedLanguage, "Spanish");
+  assert.equal(chooseMatch(caller, [hindi, preferred], now)?.candidate, preferred);
 });
 
 test("prefers a shared active visit, then shared membership, then remote", () => {
@@ -47,16 +64,22 @@ test("prefers a shared active visit, then shared membership, then remote", () =>
 
   assert.deepEqual(chooseMatch(caller, [remote, sameGym, sharedVisit], now), {
     candidate: sharedVisit,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: true,
     availableModes: ["audio", "in_person"],
   });
   assert.deepEqual(chooseMatch(caller, [remote, sameGym], now), {
     candidate: sameGym,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: true,
     availableModes: ["audio"],
   });
   assert.deepEqual(chooseMatch(caller, [remote], now), {
     candidate: remote,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: false,
     availableModes: ["audio"],
   });
@@ -68,6 +91,8 @@ test("offers both modes for a shared active visit without remote consent", () =>
 
   assert.deepEqual(chooseMatch(caller, [companion], now), {
     candidate: companion,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: true,
     availableModes: ["audio", "in_person"],
   });
@@ -92,6 +117,8 @@ test("treats null gym IDs as remote even when visit fields are populated", () =>
 
   assert.deepEqual(chooseMatch(caller, [companion], now), {
     candidate: companion,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: false,
     availableModes: ["audio"],
   });
@@ -112,12 +139,16 @@ test("requires both visits to belong to current membership and expire after now"
   for (const invalidVisit of invalidVisits) {
     assert.deepEqual(chooseMatch({ ...caller, ...invalidVisit }, [companion], now), {
       candidate: companion,
+      sharedLanguage: "English",
+      durationMinutes: 15,
       sameGym: true,
       availableModes: ["audio"],
     });
     const invalidCompanion = { ...companion, ...invalidVisit };
     assert.deepEqual(chooseMatch(caller, [invalidCompanion], now), {
       candidate: invalidCompanion,
+      sharedLanguage: "English",
+      durationMinutes: 15,
       sameGym: true,
       availableModes: ["audio"],
     });
@@ -126,6 +157,8 @@ test("requires both visits to belong to current membership and expire after now"
   const differentGym = checkedIn("different-gym", { gymId: "gym-b", visitGymId: "gym-b" });
   assert.deepEqual(chooseMatch(caller, [differentGym], now), {
     candidate: differentGym,
+    sharedLanguage: "English",
+    durationMinutes: 15,
     sameGym: false,
     availableModes: ["audio"],
   });

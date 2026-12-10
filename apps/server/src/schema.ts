@@ -82,6 +82,12 @@ export function initializeSchema(sql: SqlStorage, pilotCode: string | null, seco
       count INTEGER NOT NULL, PRIMARY KEY(user_id,action)
     );
   `);
+  if (!sql.exec<{ name: string }>("PRAGMA table_info(reservations)").toArray().some(({ name }) => name === "fallback_languages")) {
+    sql.exec("ALTER TABLE reservations ADD COLUMN fallback_languages TEXT");
+  }
+  if (!sql.exec<{ name: string }>("PRAGMA table_info(sessions)").toArray().some(({ name }) => name === "shared_language")) {
+    sql.exec("ALTER TABLE sessions ADD COLUMN shared_language TEXT");
+  }
   const codes = sql.exec<{ id: string; code: string | null }>(
     "SELECT id,code FROM gyms WHERE id IN ('pilot','second')",
   ).toArray();

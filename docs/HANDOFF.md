@@ -1,6 +1,6 @@
 # ShowUp handoff
 
-The frontend integrates the jointly approved core MVP. The current backend revision, `edb88f2`, shares room creation between concurrent audio joins and treats Clerk signing-key service outages as retryable. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
+The local frontend and Worker implement the approved matching fallback. Choose other languages before starting a search. The Worker includes them after 20 seconds, can pair different durations at the shorter length and returns the shared language and duration for both users to review before accepting. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
 ## Running locally
 
@@ -18,7 +18,8 @@ The frontend integrates the jointly approved core MVP. The current backend revis
 | `pnpm --filter @showup/server exec wrangler types --check` | Passed. |
 | `pnpm build` | Passed for the web build and Wrangler dry run. |
 | `pnpm deploy:demo --dry-run` | Passed with the Vite assets and Hono Worker bundled for the demo. |
-| `pnpm -r run test` | Passed all 53 tests. |
+| `pnpm -r run test` | Passed all 55 tests, including a signed Worker scenario that waits for language fallback, matches two different durations and verifies the shorter workout timer. |
+| SQLite migration smoke | An existing search and workout survived the schema upgrade and repeated initialization. |
 | Chromium and the local Worker | Two browser sessions exercised QR enrollment, visit management, matching and mode consent, muted audio and reconnect, failed-leave recovery, in-person sessions, mutual feedback, invitation acceptance and start, reporting, and persistent blocks. The Worker and SQLite were real. Clerk credentials and LiveKit media were supplied by test fixtures. |
 | Hono CLI `routes`, `request /api/health`, `snapshot --status-only` and `batch --compact` | Discovered 25 routes and passed 27 credential-free HTTP expectations on `workerd`, including the removed guest route. |
 | `pnpm exec wrangler dev --local` and HTTP smoke against an isolated Worker | Health returned `200`. Private state returned `401` and `Cache-Control: no-store`. |
@@ -28,6 +29,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 ## Next action
 
-The web app and API share the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). The deployed version is `5cd16203-3213-40ce-9e33-6c1df7daaf6d`. The home page, built JavaScript, QR deep link, API health, signed-out state and API 404 passed remote HTTP checks. The Clerk key pair was verified against the configured development instance.
+The web app and API share the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). The deployed version `5cd16203-3213-40ce-9e33-6c1df7daaf6d` predates the matching fallback. The home page, built JavaScript, QR deep link, API health, signed-out state and API 404 passed remote HTTP checks on that version. The Clerk key pair was verified against the configured development instance.
 
-Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm Google sign-in, audio, cleanup and stale-token rejection before demo sign-off.
+After deploying the fallback, run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones. Include a pair with different preferred languages and durations. On one phone, select the other user's preferred language under **Other languages I can speak**. Verify that the pair matches after the fallback delay and that both phones show the same language and shorter duration.

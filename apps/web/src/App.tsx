@@ -2,6 +2,7 @@ import { ClerkFailed, ClerkLoaded, ClerkLoading, SignInButton, SignOutButton, us
 import { ArrowRight, Clock3, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { workoutLanguages } from "@showup/shared";
 import type { OnboardingInput, QueueInput } from "@showup/shared";
 import { ApiError, createShowUpClient, errorMessage } from "./api";
 import type { ShowUpClient } from "./api";
@@ -121,7 +122,7 @@ function Onboarding({ submitProfile, link }: {
         <label className="field">Language preference
           <select value={language} required disabled={busy} onChange={(event) => setLanguage(event.target.value)}>
             <option value="">Choose a language</option>
-            {["English", "Hindi", "Malayalam", "Spanish", "French"].map((value) => <option key={value}>{value}</option>)}
+            {workoutLanguages.map((value) => <option key={value}>{value}</option>)}
           </select>
         </label>
         <label className="check-field">

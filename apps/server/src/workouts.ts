@@ -1,4 +1,4 @@
-import type { Activity, EndedActivity, Match, Profile, QueueJoinInput } from "@showup/shared";
+import type { Activity, EndedActivity, Match, Profile, QueueInput, QueueJoinInput } from "@showup/shared";
 import type { GymVisits } from "./gym-visits";
 import { chooseMatch, type MatchCandidate } from "./matchmaking";
 import type { Result } from "./policy";
@@ -9,10 +9,12 @@ type Reason = EndedActivity["reason"];
 type Reservation = {
   search_id: string | null; session_id: string | null;
   duration_minutes: Duration; allow_remote: number; queued_at: number; expires_at: number;
+  fallback_languages: string | null;
 };
 
 export type WorkoutRow = {
   id: string; a: string; b: string; duration_minutes: Duration;
+  shared_language: string | null;
   same_gym: number; shared_visit: number; remote: number;
   matched_at: number; accept_by: number; accepted_a: Mode | null; accepted_b: Mode | null;
   invite_mode: Mode | null; mode: Mode | null; started_at: number | null;
@@ -22,6 +24,14 @@ export type WorkoutRow = {
 
 export const timestamp = (time: number) => new Date(time).toISOString();
 const feedbackDuration = 24 * 60 * 60 * 1000;
+
+function searchOptions(reservation: Reservation): QueueInput {
+  return {
+    durationMinutes: reservation.duration_minutes,
+    allowRemote: !!reservation.allow_remote,
+    fallbackLanguages: reservation.fallback_languages ? JSON.parse(reservation.fallback_languages) : undefined,
+  };
+}
 
 export class Workouts {
   constructor(
@@ -97,6 +107,7 @@ export class Workouts {
     return {
       id: row.id,
       companion: { id, displayName, language },
+      sharedLanguage: row.shared_language,
       durationMinutes: row.duration_minutes,
       sameGym: !!row.same_gym,
       matchedAt: timestamp(row.matched_at),
@@ -132,7 +143,7 @@ export class Workouts {
     if (reservation.search_id) {
       return {
         status: "searching", searchId: reservation.search_id,
-        queue: { durationMinutes: reservation.duration_minutes, allowRemote: !!reservation.allow_remote },
+        queue: searchOptions(reservation),
         queuedAt: timestamp(reservation.queued_at), expiresAt: timestamp(reservation.expires_at),
       };
     }
@@ -146,20 +157,23 @@ export class Workouts {
   }
 
   join(profile: Profile, input: QueueJoinInput, now: number): Result<true> {
+    const fallbackLanguages = [...new Set(input.fallbackLanguages)];
+    const savedLanguages = fallbackLanguages.length ? JSON.stringify(fallbackLanguages) : null;
     const existing = this.reservation(profile.id);
     if (existing) {
       return existing.search_id === input.joinVersion &&
         existing.duration_minutes === input.durationMinutes &&
+        existing.fallback_languages === savedLanguages &&
         !!existing.allow_remote === input.allowRemote ? true : "CONFLICT";
     }
     if (this.queueVersion(profile.id) !== input.joinVersion) return "CONFLICT";
     this.clearQueueVersion(profile.id);
     this.sql.exec(
-      `INSERT INTO reservations(user_id,search_id,duration_minutes,allow_remote,queued_at,expires_at)
-       VALUES (?,?,?,?,?,?)`,
-      profile.id, input.joinVersion, input.durationMinutes, Number(input.allowRemote), now, now + this.leaseMs,
+      `INSERT INTO reservations(user_id,search_id,duration_minutes,allow_remote,queued_at,expires_at,fallback_languages)
+       VALUES (?,?,?,?,?,?,?)`,
+      profile.id, input.joinVersion, input.durationMinutes, Number(input.allowRemote), now, now + this.leaseMs, savedLanguages,
     );
-    this.tryPair(profile, input.durationMinutes, input.allowRemote, now, now);
+    this.tryPair(profile, { ...input, fallbackLanguages }, now, now);
     return true;
   }
 
@@ -167,7 +181,7 @@ export class Workouts {
     const row = this.reservation(profile.id);
     if (!row || row.search_id !== searchId) return "CONFLICT";
     this.sql.exec("UPDATE reservations SET expires_at=? WHERE user_id=? AND search_id=?", now + this.leaseMs, profile.id, searchId);
-    this.tryPair(profile, row.duration_minutes, !!row.allow_remote, row.queued_at, now);
+    this.tryPair(profile, searchOptions(row), row.queued_at, now);
     return true;
   }
 
@@ -175,26 +189,30 @@ export class Workouts {
     this.sql.exec("DELETE FROM reservations WHERE user_id=? AND search_id=?", id, searchId);
   }
 
-  private tryPair(profile: Profile, durationMinutes: Duration, allowRemote: boolean, queuedAt: number, now: number) {
+  private tryPair(profile: Profile, queue: QueueInput, queuedAt: number, now: number) {
     const visit = this.gyms.active(profile.id, now);
-    const candidates = this.sql.exec<Omit<MatchCandidate, "allowRemote"> & { allowRemote: number }>(
+    const candidates = this.sql.exec<Omit<MatchCandidate, "allowRemote" | "fallbackLanguages"> & {
+      allowRemote: number; fallbackLanguages: string | null;
+    }>(
       `SELECT u.id,u.language,u.gym_id AS gymId,v.gym_id AS visitGymId,v.expires_at AS visitExpiresAt,
-              r.duration_minutes AS durationMinutes,r.allow_remote AS allowRemote,r.queued_at AS queuedAt
+              r.duration_minutes AS durationMinutes,r.allow_remote AS allowRemote,r.queued_at AS queuedAt,
+              r.fallback_languages AS fallbackLanguages
        FROM reservations r JOIN users u ON u.id=r.user_id LEFT JOIN gym_visits v ON v.user_id=u.id
-       WHERE r.expires_at>? AND r.search_id IS NOT NULL AND u.id<>? AND u.language=?
-         AND r.duration_minutes=?
+       WHERE r.expires_at>? AND r.search_id IS NOT NULL AND u.id<>?
          AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=u.id)
          AND NOT EXISTS (SELECT 1 FROM blocks WHERE blocker_id=u.id AND blocked_id=?)`,
-      now, profile.id, profile.language, durationMinutes, profile.id, profile.id,
+      now, profile.id, profile.id, profile.id,
     ).toArray();
     const selection = chooseMatch(
-      { ...profile, durationMinutes, allowRemote, queuedAt, visitGymId: visit?.gymId ?? null,
+      { ...profile, ...queue, queuedAt, visitGymId: visit?.gymId ?? null,
         visitExpiresAt: visit ? Date.parse(visit.expiresAt) : null },
-      candidates.map((candidate) => ({ ...candidate, allowRemote: !!candidate.allowRemote })), now,
+      candidates.map((candidate) => ({ ...candidate, allowRemote: !!candidate.allowRemote,
+        fallbackLanguages: candidate.fallbackLanguages ? JSON.parse(candidate.fallbackLanguages) : undefined })), now,
     );
     if (!selection) return;
-    this.createSession(profile.id, selection.candidate.id, durationMinutes, selection.sameGym,
-      selection.availableModes.includes("in_person"), allowRemote && selection.candidate.allowRemote, now);
+    this.createSession(profile.id, selection.candidate.id, selection.durationMinutes, selection.sameGym,
+      selection.availableModes.includes("in_person"), queue.allowRemote && selection.candidate.allowRemote, now,
+      { sharedLanguage: selection.sharedLanguage });
   }
 
   startInvite(userId: string, inviteId: string, otherId: string, mode: Mode, duration: Duration, now: number): Result<true> {
@@ -209,13 +227,14 @@ export class Workouts {
   }
 
   private createSession(a: string, b: string, duration: Duration, sameGym: boolean, shared: boolean,
-    remote: boolean, now: number, invite?: { inviteId: string; mode: Mode }) {
+    remote: boolean, now: number, details: { inviteId: string; mode: Mode } | { sharedLanguage: string }) {
     const id = crypto.randomUUID();
+    const invite = "inviteId" in details ? details : null;
     this.sql.exec(
-      `INSERT INTO sessions(id,invite_id,a,b,duration_minutes,same_gym,shared_visit,remote,matched_at,accept_by,invite_mode)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO sessions(id,invite_id,a,b,duration_minutes,same_gym,shared_visit,remote,matched_at,accept_by,invite_mode,shared_language)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       id, invite?.inviteId ?? null, a, b, duration, Number(sameGym), Number(shared), Number(remote), now,
-      now + this.acceptMs, invite?.mode ?? null,
+      now + this.acceptMs, invite?.mode ?? null, "sharedLanguage" in details ? details.sharedLanguage : null,
     );
     this.sql.exec("DELETE FROM reservations WHERE user_id IN (?,?)", a, b);
     this.sql.exec("INSERT INTO reservations(user_id,session_id) VALUES (?,?),(?,?)", a, id, b, id);

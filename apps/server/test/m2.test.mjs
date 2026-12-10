@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   acknowledgedSchema, apiFailureSchema, apiSuccessSchema, audioTokenSchema,
-  buddySchema, invitationSchema, stateSchema,
+  buddySchema, invitationSchema, languageFallbackDelayMs, stateSchema,
 } from "@showup/shared";
 import { TokenVerifier } from "livekit-server-sdk";
 import { unstable_startWorker } from "wrangler";
@@ -55,7 +55,7 @@ async function mockUpstream(request) {
     assert.equal(request.method, "GET");
     assert.ok(request.headers.get("Authorization") === `Bearer ${clerkSecret}`);
     if (url.pathname === "/v1/jwks") return Response.json({ keys: [jwk] });
-    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12])$/);
+    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12])$/);
     const id = url.pathname.split("/").at(-1);
     return Response.json({ object: "user", id, first_name: id.slice(5), has_image: false });
   }
@@ -491,6 +491,43 @@ test("three concurrent remote searches reserve only one eligible pair", async ()
   const declined = await state(post("remote2", `sessions/${first.activity.match.id}/decline`));
   assert.equal(declined.activity.reason, "declined");
   assert.equal((await state(api("remote3", "state"))).activity.reason, "declined");
+});
+
+test("a renewed search can match on an alternate language and a shorter workout", { timeout: 30_000 }, async () => {
+  const actors = ["fallback1", "fallback2"];
+  const profiles = await Promise.all([onboard(actors[0], "Hindi"), onboard(actors[1], "English")]);
+  const searches = await Promise.all(actors.map((actor, index) => state(post(actor, "queue", {
+    joinVersion: profiles[index].queueJoinVersion,
+    allowRemote: true,
+    durationMinutes: index === 0 ? 10 : 20,
+    ...(index === 0 ? { fallbackLanguages: ["English"] } : {}),
+  }))));
+  assert.deepEqual(searches.map(({ activity }) => activity.status), ["searching", "searching"]);
+  assert.deepEqual(searches[0].activity.queue.fallbackLanguages, ["English"]);
+
+  const deadline = Date.parse(searches[0].activity.queuedAt) + languageFallbackDelayMs + 3000;
+  let current = searches[0];
+  while (current.activity.status === "searching" && Date.now() < deadline) {
+    await setTimeout(1000);
+    await state(post(actors[1], "queue/renew", { searchId: searches[1].activity.searchId }));
+    current = await state(api(actors[0], "state"));
+    if (current.activity.status === "searching") {
+      current = await state(post(actors[0], "queue/renew", { searchId: searches[0].activity.searchId }));
+    }
+  }
+  const other = await state(api(actors[1], "state"));
+  assert.deepEqual([current.activity.status, other.activity.status], ["matched", "matched"]);
+  assert.equal(current.activity.match.id, other.activity.match.id);
+  for (const { activity: { match } } of [current, other]) {
+    assert.equal(match.sharedLanguage, "English");
+    assert.equal(match.durationMinutes, 10);
+  }
+  const session = `sessions/${current.activity.match.id}`;
+  await state(post(actors[0], `${session}/accept`, { mode: "audio" }));
+  const started = await state(post(actors[1], `${session}/accept`, { mode: "audio" }));
+  assert.equal(started.activity.status, "active");
+  assert.equal(Date.parse(started.activity.session.scheduledEndAt) - Date.parse(started.activity.session.startedAt), 600_000);
+  await state(post(actors[0], `${session}/end`));
 });
 
 test("blocking during room provisioning prevents token issuance and still deletes the room", async () => {

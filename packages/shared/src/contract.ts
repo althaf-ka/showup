@@ -7,6 +7,18 @@ const nonEmptyText = z.string().trim().min(1);
 const durationMinutes = z.literal([10, 15, 20]);
 const sessionMode = z.enum(["audio", "in_person"]);
 
+export const workoutLanguages = ["English", "Hindi", "Malayalam", "Spanish", "French"] as const;
+export const languageFallbackDelayMs = 20_000;
+
+const languageNames = new Map([
+  ["en", "English"], ["hi", "Hindi"], ["ml", "Malayalam"], ["es", "Spanish"], ["fr", "French"],
+  ...workoutLanguages.map((name): [string, string] => [name.toLowerCase(), name]),
+]);
+
+export function workoutLanguageName(language: string): string {
+  return languageNames.get(language.toLowerCase()) ?? language;
+}
+
 export type ApiSuccess<T> = { data: T };
 
 export const apiFailureSchema = z.object({
@@ -65,6 +77,7 @@ export type GymVisit = z.infer<typeof gymVisitSchema>;
 export const queueInputSchema = z.strictObject({
   durationMinutes,
   allowRemote: z.boolean(),
+  fallbackLanguages: z.array(z.enum(workoutLanguages)).max(workoutLanguages.length).optional(),
 });
 export type QueueInput = z.infer<typeof queueInputSchema>;
 export const queueJoinInputSchema = queueInputSchema.extend({ joinVersion: id });
@@ -74,6 +87,7 @@ export const searchInputSchema = z.strictObject({ searchId: id });
 export const matchSchema = z.object({
   id,
   companion: companionSchema,
+  sharedLanguage: nonEmptyText.nullable(),
   durationMinutes,
   sameGym: z.boolean(),
   matchedAt: utcTimestamp,
