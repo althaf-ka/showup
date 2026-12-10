@@ -1,6 +1,6 @@
 # ShowUp backend handoff
 
-M3 verified the core backend on local `workerd` with the production Hono entry point, SQLite Durable Object, signed Clerk fixtures and mocked Clerk and LiveKit HTTP. The current frontend uses local mock state for the workout preview. A hosted Worker, real Google sign-in, two-device audio and rejection of previously issued LiveKit tokens remain unverified.
+M3 verified the core backend on local `workerd` with the production Hono entry point, SQLite Durable Object, signed Clerk fixtures and mocked Clerk and LiveKit HTTP. The frontend integrates the approved API for the workout journey. A hosted Worker, real Google sign-in, two-device audio and rejection of previously issued LiveKit tokens remain unverified.
 
 The [API contract](CONTRACT.md) lists all routes, bodies, responses and errors. Import the corresponding schemas and types from [`@showup/shared`](../packages/shared/src/contract.ts).
 

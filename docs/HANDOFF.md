@@ -1,16 +1,13 @@
 # ShowUp handoff
 
-M3 verified the jointly approved core backend on local `workerd`. The frontend includes a labeled mock workout preview. Developer 2 owns integrating the product flow and the demo remains open pending staging and two-device acceptance.
+The frontend integrates the jointly approved core MVP. The current backend revision, `edb88f2`, shares room creation between concurrent audio joins and treats Clerk signing-key service outages as retryable. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
-The M3 baseline at `a81120e` passed 52 tests. Concurrent first audio joins now share a single room creation, and a Clerk signing-key service outage returns a retryable `503`. The authenticated Worker regression now checks QR resolution before onboarding, concurrent audio joins and invitation starts, and privacy and participant scope for feedback and invitations.
+## Running locally
 
-## Frontend mock preview
-
-Run `pnpm dev:web` to open the labeled mock workout journey. The preview uses local mock state and keeps the Vite API proxy available for frontend integration.
-
-- Preview QR entry at `http://127.0.0.1:5173/join/SHOWUP-DEV-A` and gym switching at `/join/SHOWUP-DEV-B`. The sample account preserves membership and visits within the browser tab across reloads.
-- Add `?scenario=mode-mismatch`, `?scenario=mic-denied`, `?scenario=audio-disconnect`, `?scenario=state-disconnect`, `?scenario=speaking`, `?scenario=peer-leave`, or `?scenario=scheduled-end` to the welcome or sample QR URL. Mode mismatch requires a sample gym. Scheduled end uses an eight-second timer.
-- The frontend branch recorded Chromium checks for phone and desktop layouts, keyboard controls, QR entry, gym switching and the visit flow. See the [design notes](../DESIGN.md) and [welcome artwork](../apps/web/src/assets/golden-gym-motion.png).
+- Run `pnpm dev`. Copy [the frontend example](../apps/web/.env.example) to `apps/web/.env.local` and set its Clerk publishable key. Configure [the Worker variables](BACKEND-HANDOFF.md#worker-configuration) for the same Clerk instance, gym codes, and LiveKit Cloud sandbox. Enable Google as the only Clerk sign-in method and authorize `http://127.0.0.1:5173`.
+- Scan a configured gym QR or open its `/join/:gymCode` path. The path survives sign-in. Joining or switching a gym and checking in are separate confirmations.
+- The Worker controls search leases, match acceptance, workout deadlines, companion identities, plans and safety actions. Open audio explicitly after both people accept. The client starts muted and stops local audio immediately on leave. Feedback choices go only to the Worker.
+- The frontend fixtures and simulation controls have been removed. The [design notes](../DESIGN.md) and [welcome artwork](../apps/web/src/assets/golden-gym-motion.png) describe the frontend presentation.
 
 ## Verification
 
@@ -21,6 +18,7 @@ Run `pnpm dev:web` to open the labeled mock workout journey. The preview uses lo
 | `pnpm --filter @showup/server exec wrangler types --check` | Passed. |
 | `pnpm build` | Passed for the web build and Wrangler dry run. |
 | `pnpm -r run test` | Passed all 53 tests. |
+| Chromium and the local Worker | Two browser sessions exercised QR enrollment, visit management, matching and mode consent, muted audio and reconnect, failed-leave recovery, in-person sessions, mutual feedback, invitation acceptance and start, reporting, and persistent blocks. The Worker and SQLite were real. Clerk credentials and LiveKit media were supplied by test fixtures. |
 | Hono CLI `routes`, `request /api/health`, `snapshot --status-only` and `batch --compact` | Discovered 25 routes and passed 27 credential-free HTTP expectations on `workerd`, including the removed guest route. |
 | `pnpm exec wrangler dev --local` and HTTP smoke against an isolated Worker | Health returned `200`. Private state returned `401` and `Cache-Control: no-store`. |
 | `git diff --check` and local Markdown links | Passed. |
@@ -29,4 +27,4 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 ## Next action
 
-Developer 2 can integrate against the [API contract](CONTRACT.md) using the [frontend integration sequence](BACKEND-HANDOFF.md#frontend-integration). Configure the [staging deployment](BACKEND-HANDOFF.md#staging-deployment) with a Clerk Google instance, LiveKit Cloud sandbox and same-origin HTTPS routing. Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm sign-in, audio, cleanup and stale-token rejection before demo sign-off.
+The local checkout has no configured Clerk or LiveKit credentials. Configure the [staging deployment](BACKEND-HANDOFF.md#staging-deployment) with a Clerk Google instance, LiveKit Cloud sandbox and same-origin HTTPS routing. Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm sign-in, audio, cleanup and stale-token rejection before demo sign-off.

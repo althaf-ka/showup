@@ -2,7 +2,7 @@
 
 **Meet. Move. Repeat.**
 
-ShowUp helps adults who go to the gym alone find company for light cardio. The current milestone includes the web scaffold, public health endpoint and authenticated onboarding API.
+ShowUp helps adults who go to the gym alone find company for light cardio. The core app includes Clerk onboarding, gym QR entry and visits, workout matching, audio sessions, safety actions, and plans with buddies.
 
 ## Local development
 
@@ -34,18 +34,22 @@ Type checking generates the Worker declarations locally. The build bundles the w
 
 ## Authentication
 
-The Worker uses Clerk for authenticated state and onboarding. The React integration will use Clerk's Google sign-in flow and send a session token as `Authorization: Bearer <token>`. See the [backend handoff](docs/BACKEND-HANDOFF.md) for the Clerk setup and API contract.
+The React app uses Clerk’s Google sign-in flow. Authenticated API requests send the current session token in the `Authorization` header. See the [backend handoff](docs/BACKEND-HANDOFF.md) for the Clerk setup and API contract.
 
 ## Environment
 
-The public health check and fixture tests run without real credentials. For authenticated development, copy [the server environment example](apps/server/.dev.vars.example) to `apps/server/.dev.vars` and set the [Worker configuration](docs/BACKEND-HANDOFF.md#worker-configuration) for your Clerk development instance. Keep secret keys on the server and out of version control. The LiveKit values in the example are reserved for the audio milestone.
+The public health check and fixture tests run without real credentials. For authenticated development:
+
+- Copy [the frontend environment example](apps/web/.env.example) to `apps/web/.env.local` and set the Clerk publishable key.
+- Copy [the server environment example](apps/server/.dev.vars.example) to `apps/server/.dev.vars` and configure the same Clerk instance, your gym codes, and a LiveKit Cloud sandbox. Keep secret keys in the server configuration. [Worker configuration](docs/BACKEND-HANDOFF.md#worker-configuration)
+- Sign in with Google at the local web origin. Open `/join/:gymCode` with a configured code to join a gym. Joining and checking in are separate actions.
 
 ## Ownership
 
 | Location | Owner and scope |
 | --- | --- |
-| `apps/server` | Developer 1 owns the Hono Worker, including authentication, onboarding persistence and backend tests. |
-| `apps/web` | Developer 2 owns the React, Vite and Tailwind app. Mobile UI, TanStack Query integration, audio client and UI tests follow in later milestones. |
+| `apps/server` | Developer 1 owns the Hono Worker, including authentication, workout and gym state, and backend tests. |
+| `apps/web` | Developer 2 owns the React app, Clerk integration, and LiveKit browser client. |
 | `packages/shared`, `docs`, root tooling | Both developers own API types and Zod schemas, product scope, integration and demo. |
 
 Read the [PRD](docs/PRD.md) for product scope, the [API contract](docs/CONTRACT.md) for the shared interface, and the [handoff](docs/HANDOFF.md) for verified progress and next steps. Approve contract changes together before implementing them.

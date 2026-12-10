@@ -1,373 +1,358 @@
-import { ArrowRight, Clock3, Globe, Headphones, MapPin, Repeat2, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ClerkFailed, ClerkLoaded, ClerkLoading, SignInButton, SignOutButton, useAuth } from "@clerk/react";
+import { ArrowRight, Clock3, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import type { OnboardingInput, QueueInput } from "@showup/shared";
+import { ApiError, createShowUpClient, errorMessage } from "./api";
+import type { ShowUpClient } from "./api";
 import welcomePhoto from "./assets/golden-gym-motion.png";
 import { Buddies } from "./buddies";
-import { getGym, getGymEntry, GymConfirmation, GymVisitPanel, readMockGymState, SampleGymLinks, writeMockGymState } from "./gym";
-import type { Gym, GymVisit } from "./gym";
-import { createPlan, firstMatch, mockRequest, previewScenario, refreshActivity } from "./mock";
-import type { Activity, Duration, Mode, Person, Plan, Profile } from "./mock";
 import { SessionScreen } from "./session";
-import { Button, Choice, DurationPicker, ErrorText, Icon, Identity, MockLabel, Wordmark } from "./ui";
+import { useShowUpState } from "./state";
+import { Button, ErrorText, Icon, Wordmark } from "./ui";
+import { Completion, MatchScreen, SearchScreen, WorkoutHome } from "./workout";
 
-type Entry = "welcome" | "loading" | "entry-error" | "onboarding" | "app";
+function gymLink(path: string): { code?: string; invalid: boolean } {
+  if (path !== "/join" && !path.startsWith("/join/")) return { invalid: false };
+  const match = /^\/join\/([^/]+)\/?$/.exec(path);
+  if (match) {
+    try {
+      const code = decodeURIComponent(match[1]).trim();
+      if (code) return { code, invalid: false };
+    } catch {
+      // Treat malformed encoding like any other invalid link.
+    }
+  }
+  return { invalid: true };
+}
 
-const screenTitle = {
-  welcome: "ShowUp", loading: "Loading", "entry-error": "Connection lost", onboarding: "Set up your profile",
-  idle: "Work out", buddies: "Buddies", searching: "Finding a companion", matched: "Meet your companion",
-  active: "Session", ended: "Session ended", "gym-confirm": "Gym community", "bad-qr": "Gym link unavailable",
-};
+function Shell({ children, signOutTo }: { children: ReactNode; signOutTo?: string }) {
+  return (
+    <div className="shell">
+      <header className="masthead">
+        <Wordmark />
+        {signOutTo && <SignOutButton redirectUrl={signOutTo}><Button tone="plain">Sign out</Button></SignOutButton>}
+      </header>
+      {children}
+    </div>
+  );
+}
 
-function Onboarding({ gym, openGym, submit, busy, error }: {
-  gym?: Gym; openGym: (gym: Gym) => void; submit: (profile: Profile) => void; busy: boolean; error: string;
+export function Welcome({ children }: { children: ReactNode }) {
+  return (
+    <div className="shell shell--welcome">
+      <main className="welcome">
+        <img className="welcome-photo" src={welcomePhoto} alt="" width={941} height={1672} fetchPriority="high" />
+        <header className="welcome-masthead"><Wordmark /></header>
+        <div className="welcome-bottom">
+          <div className="welcome-copy">
+            <h1>Meet. Move. Repeat.</h1>
+            <p>Find company for a short walk or a little light cardio.</p>
+          </div>
+          <div className="welcome-action">{children}</div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export function MissingConfiguration() {
+  return (
+    <Welcome>
+      <Button tone="primary" disabled>Continue with Google <Icon as={ArrowRight} /></Button>
+      <p className="support" role="status">Sign-in is unavailable until ShowUp is configured.</p>
+    </Welcome>
+  );
+}
+
+function Loading() {
+  return (
+    <main className="screen-body" aria-busy="true">
+      <h1 tabIndex={-1}>Loading your profile</h1>
+      <p role="status">Checking your account…</p>
+      <div className="placeholder" aria-hidden="true"><div /><div /><div /></div>
+    </main>
+  );
+}
+
+function Onboarding({ submitProfile, link }: {
+  submitProfile: (input: OnboardingInput, signal: AbortSignal) => Promise<void>; link: ReturnType<typeof gymLink>;
 }) {
   const [language, setLanguage] = useState("");
   const [adult, setAdult] = useState(false);
-  const [selectedGym, setSelectedGym] = useState<Gym["id"]>();
+  const [joinGym, setJoinGym] = useState(false);
+  const [error, setError] = useState<ApiError>();
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | undefined>(undefined);
+  const joinInput = useRef<HTMLInputElement>(null);
+  const invalidCode = error?.code === "INVALID_GYM_CODE";
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function submit(input: OnboardingInput) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await submitProfile(input, controller.signal);
+    } catch (failure) {
+      if (controller.signal.aborted) return;
+      if (failure instanceof ApiError) {
+        setError(failure);
+        if (failure.code === "INVALID_GYM_CODE") {
+          requestAnimationFrame(() => joinInput.current?.focus());
+        }
+      }
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = undefined;
+    }
+  }
 
   return (
     <main className="screen-body">
-      <div className="screen-intro"><h1 tabIndex={-1}>Set up your profile</h1><p>Choose how you’d like to connect for a workout.</p></div>
+      <div className="screen-intro"><h1 tabIndex={-1}>Set up your profile</h1></div>
       <form className="stack form-stack" onSubmit={(event) => {
         event.preventDefault();
-        submit({ language, gymId: gym?.id === selectedGym ? selectedGym : undefined });
+        if (adult) void submit({ language, isAdult: true, gymCode: joinGym ? link.code : undefined });
       }}>
         <label className="field">Language preference
-          <select value={language} required onChange={(event) => setLanguage(event.target.value)}>
+          <select value={language} required disabled={busy} onChange={(event) => setLanguage(event.target.value)}>
             <option value="">Choose a language</option>
             {["English", "Hindi", "Malayalam", "Spanish", "French"].map((value) => <option key={value}>{value}</option>)}
           </select>
         </label>
-        <label className="check-field"><input type="checkbox" checked={adult} required
-          onChange={(event) => setAdult(event.target.checked)} /><span>I confirm that I am 18 or older.</span></label>
+        <label className="check-field">
+          <input type="checkbox" checked={adult} required disabled={busy} onChange={(event) => setAdult(event.target.checked)} />
+          <span>I confirm that I am 18 or older.</span>
+        </label>
         <fieldset className="stack">
           <legend>Gym community <small>Optional</small></legend>
-          {gym ? <>
+          {link.code ? <>
             <label className="check-field">
-              <input type="checkbox" checked={selectedGym === gym.id}
-                onChange={(event) => setSelectedGym(event.target.checked ? gym.id : undefined)} />
-              <span>Join {gym.name}</span>
+              <input ref={joinInput} type="checkbox" checked={joinGym} disabled={busy}
+                aria-invalid={invalidCode || undefined} aria-describedby={invalidCode ? "gym-link-error" : undefined}
+                onChange={(event) => {
+                  setJoinGym(event.target.checked);
+                  if (invalidCode) setError(undefined);
+                }} />
+              <span>Join the gym from your QR link</span>
             </label>
-            <p className="support">You can check in separately after setup.</p>
-          </> : <>
-            <p className="support">Scan your gym’s QR to add a gym community, or continue without one.</p>
-            {!busy && <SampleGymLinks open={openGym} />}
-          </>}
+            {invalidCode && <ErrorText id="gym-link-error">This gym link is invalid. Uncheck the option to continue without a gym.</ErrorText>}
+          </> : <p className="support">{link.invalid
+            ? "This gym link is invalid. You can continue without a gym."
+            : "Scan a gym’s QR code before setup to add a gym community."}</p>}
         </fieldset>
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" tone="primary" busy={busy}>Continue <Icon as={ArrowRight} /></Button>
+        {error && !invalidCode && <ErrorText>{error.message}</ErrorText>}
+        <Button type="submit" tone="primary" busy={busy} disabled={error?.status === 401}>
+          Continue <Icon as={ArrowRight} />
+        </Button>
       </form>
     </main>
   );
 }
 
-export function App() {
-  const [savedGymState] = useState(readMockGymState);
-  const [entry, setEntry] = useState<Entry>(savedGymState.profile ? "app" : "welcome");
-  const [gymEntry, setGymEntry] = useState(() => getGymEntry(window.location.pathname));
-  const [visit, setVisit] = useState<GymVisit | undefined>(savedGymState.visit);
-  const [activity, setActivity] = useState<Activity>({ kind: "idle" });
-  const [tab, setTab] = useState<"idle" | "buddies">("idle");
-  const [profile, setProfile] = useState<Profile | undefined>(savedGymState.profile);
-  const [duration, setDuration] = useState<Duration>(15);
-  const [allowRemote, setAllowRemote] = useState(false);
-  const [mode, setMode] = useState<Mode>("audio");
+type ResolvedGym = { gymId: string } | { error: string; invalid: boolean };
+
+function SignedIn({ client, path, sessionExpired }: {
+  client: ShowUpClient; path: string; sessionExpired: boolean;
+}) {
+  const { snapshot, error, busy, refresh, change } = useShowUpState(client);
+  const [link, setLink] = useState(() => gymLink(path));
+  const [gym, setGym] = useState<ResolvedGym>();
+  const [attempt, setAttempt] = useState(0);
+  const [gymError, setGymError] = useState("");
+  const [tab, setTab] = useState<"workout" | "buddies">("workout");
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [cancelAction, setCancelAction] = useState<"cancel" | "solo">();
-  const [buddy, setBuddy] = useState<Person>();
-  const [blocked, setBlocked] = useState<string[]>([]);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [searchStale, setSearchStale] = useState(false);
-  const gym = getGym(profile?.gymId);
-  const screen = (entry === "app" || entry === "onboarding") && gymEntry === "invalid" ? "bad-qr"
-    : entry === "app" && gymEntry && gymEntry !== "invalid" && gymEntry.id !== profile?.gymId ? "gym-confirm"
-    : entry === "app" && activity.kind === "idle" ? tab
-    : entry === "app" ? activity.kind : entry;
+  const [queue, setQueue] = useState<QueueInput>({ durationMinutes: 15, allowRemote: false });
+  const state = snapshot?.state;
+  const activity = state?.activity;
+  const profile = state?.profile;
+  const feedbackKey = profile ? `showup:finished:${profile.id}` : undefined;
+  const [finishedId, setFinishedId] = useState<string>();
+  const acknowledged = finishedId ?? (feedbackKey ? readAcknowledgment(feedbackKey) : undefined);
+  const validGym = gym && "gymId" in gym ? gym : undefined;
+  const gymCode = link.code;
+  const canResolveGym = Boolean(state);
 
   useEffect(() => {
-    writeMockGymState(profile, visit);
-  }, [profile, visit]);
-
-  useEffect(() => {
-    const syncPath = () => setGymEntry(getGymEntry(window.location.pathname));
-    window.addEventListener("popstate", syncPath);
-    return () => window.removeEventListener("popstate", syncPath);
-  }, []);
-
-  useEffect(() => {
-    if (entry === "app" && gymEntry && gymEntry !== "invalid" && gymEntry.id === profile?.gymId) {
-      window.history.replaceState(null, "", `/${window.location.search}`);
-      setGymEntry(undefined);
-    }
-  }, [entry, gymEntry, profile?.gymId]);
-
-  useEffect(() => {
-    const heading = document.querySelector<HTMLElement>("main h1");
-    document.title = screen === "welcome" ? "ShowUp" : `${screenTitle[screen]} · ShowUp`;
-    document.documentElement.scrollTop = 0;
-    if (screen !== "welcome") heading?.focus({ preventScroll: true });
-  }, [screen]);
-
-  useEffect(() => {
-    if (screen !== "searching" && screen !== "matched") return;
-    function poll() {
-      setSearchStale(!navigator.onLine);
-      if (navigator.onLine) setActivity((current) => refreshActivity(current, Date.now()));
-    }
-    const timer = window.setInterval(poll, 300);
-    document.addEventListener("visibilitychange", poll);
-    window.addEventListener("online", poll);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
-      window.removeEventListener("online", poll);
-    };
-  }, [screen]);
-
-  async function act(operation: () => void, onError?: () => void) {
-    setBusy(true);
-    setError("");
-    try {
-      await mockRequest(operation);
-    } catch (failure) {
-      setError((failure as Error).message);
-      onError?.();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function signIn() {
-    setEntry("loading");
-    void act(() => setEntry("onboarding"), () => setEntry("entry-error"));
-  }
-
-  function openGym(nextGym: Gym) {
-    setError("");
-    window.history.pushState(null, "", nextGym.path + window.location.search);
-    setGymEntry(nextGym);
-  }
+    if (!gymCode || !canResolveGym) return;
+    const controller = new AbortController();
+    void client.resolveGym({ gymCode }, controller.signal).then(
+      (result) => { if (!controller.signal.aborted) setGym(result); },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setGym({ error: errorMessage(failure), invalid: failure instanceof ApiError && failure.code === "INVALID_GYM_CODE" });
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, canResolveGym, client, gymCode]);
 
   function closeGym() {
-    setError("");
-    window.history.replaceState(null, "", `/${window.location.search}`);
-    setGymEntry(undefined);
+    window.history.replaceState(null, "", "/");
+    setLink({ invalid: false });
+    setGym(undefined);
+    setGymError("");
   }
 
-  function goTo(nextTab: "idle" | "buddies", acknowledgment = "") {
-    setError("");
-    setNote(acknowledgment);
-    setActivity({ kind: "idle" });
-    setTab(nextTab);
+  useEffect(() => {
+    if (validGym && validGym.gymId === profile?.gymId) closeGym();
+  }, [profile?.gymId, validGym]);
+
+  const live = activity?.status === "searching" || activity?.status === "matched" || activity?.status === "active";
+  const completion = activity?.status === "ended" && acknowledged !== activity.match.id ? activity : undefined;
+  const needsGymConfirmation = Boolean(profile && validGym && validGym.gymId !== profile.gymId);
+  const screen = sessionExpired ? "auth-error" : !state ? error ? "state-error" : "loading"
+    : live ? activity.status
+    : gymCode && !gym ? "gym-loading"
+    : link.invalid || (gym && "error" in gym) ? "gym-error"
+    : state.onboardingRequired ? "onboarding"
+    : needsGymConfirmation ? "gym-confirm"
+    : completion ? "completion"
+    : tab;
+
+  useEffect(() => {
+    document.title = screen === "active" ? "Workout · ShowUp" : screen === "buddies" ? "Buddies · ShowUp" : "ShowUp";
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+  }, [screen]);
+
+  function rememberCompletion(id: string) {
+    setFinishedId(id);
+    // Store only that this screen was dismissed. The feedback choice is sent only to the Worker.
+    if (feedbackKey) {
+      try { sessionStorage.setItem(feedbackKey, id); } catch { /* in-memory fallback */ }
+    }
   }
 
-  function start() {
-    if (!profile) return;
-    const queue = { durationMinutes: duration, allowRemote };
-    const candidate = firstMatch(profile, queue);
-    const person = candidate && !blocked.includes(candidate.name) ? candidate : undefined;
-    setNote("");
-    setMode("audio");
-    setSearchStale(false);
-    void act(() => setActivity({ kind: "searching", queue, person, matchAt: Date.now() + 2800 }));
+  function goToWorkout(message = "") {
+    setNote(message);
+    setTab("workout");
   }
 
-  function cancelSearch(action: "cancel" | "solo") {
-    setCancelAction(action);
-    void act(() => {
-      setActivity((current) => {
-        const latest = refreshActivity(current, Date.now());
-        return latest.kind === "searching" ? { kind: "idle" } : latest;
-      });
-      setNote(action === "solo" ? "You’re ready to work out solo." : "Search canceled.");
-    }).finally(() => setCancelAction(undefined));
+  async function onboard(input: OnboardingInput, signal: AbortSignal) {
+    const result = await change(() => client.onboard(input, signal));
+    if (!result.onboardingRequired) closeGym();
   }
 
-  function acceptMatch() {
-    void act(() => setActivity((current) => current.kind === "matched" ? {
-      ...current, mode, responseAt: Date.now() + 1400,
-      peerMode: current.peerMode ?? (previewScenario === "mode-mismatch" && current.person.sameGym
-        ? mode === "audio" ? "in_person" : "audio" : undefined),
-    } : current));
+  if (screen === "active" && snapshot && state && !state.onboardingRequired && activity?.status === "active") {
+    const session = activity.session;
+    return <div className="shell"><SessionScreen key={session.id} session={session} profile={state.profile}
+      client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh}
+      end={async () => {
+        try { await change(() => client.end(session.id)); }
+        catch (failure) { await refresh(); throw failure; }
+      }} /></div>;
   }
 
-  function leaveMatch() {
-    void act(() => {
-      setActivity((current) => current.kind === "active"
-        ? { ...current, kind: "ended", scheduled: false }
-        : { kind: "idle" });
-      setNote("You left the match.");
-    });
-  }
-
-  function removeBuddy() {
-    setBuddy(undefined);
-    setPlans([]);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1")?.focus());
-  }
-
-  function block(person: Person) {
-    setBlocked((current) => [...current, person.name]);
-    if (buddy?.name === person.name) removeBuddy();
-    if (activity.kind === "active") setActivity({ ...activity, kind: "ended", scheduled: false });
-  }
-
-  function finish(runItBack: boolean) {
-    if (activity.kind !== "ended") return;
-    const { person } = activity;
-    void act(() => {
-      // The sample gym companion also chooses Run It Back. The remote match demonstrates unilateral feedback.
-      if (runItBack && person.sameGym && !blocked.includes(person.name) && buddy?.name !== person.name) {
-        setBuddy(person);
-        setPlans([createPlan(new Date(Date.now() + 86_400_000).toISOString(), 15, "audio", "received")]);
-      }
-      goTo("idle", "Thanks for sharing a workout.");
-    });
-  }
-
-  if (activity.kind === "active") return <div className="shell"><SessionScreen session={activity} end={setActivity} block={() => block(activity.person)} /></div>;
-
-  const idle = screen === "idle" || screen === "buddies";
-  return (
-    <div className={`shell ${screen === "welcome" ? "shell--welcome" : ""}`}>
-      {screen !== "welcome" && <header className="masthead"><Wordmark /><MockLabel /></header>}
-      {screen === "welcome" && (
-        <main className="welcome">
-          <img className="welcome-photo" src={welcomePhoto} alt="" width={941} height={1672} fetchPriority="high" />
-          <header className="welcome-masthead"><Wordmark /><MockLabel /></header>
-          <div className="welcome-bottom">
-            <div className="welcome-copy">
-              <h1>Meet. Move. Repeat.</h1>
-              <p>Find company for a short walk or a little light cardio.</p>
-            </div>
-            <div className="welcome-action">
-              <Button tone="primary" onClick={signIn}>Continue with Google <Icon as={ArrowRight} /></Button>
-              <p className="support">This preview uses a sample account.</p>
-            </div>
-          </div>
-        </main>
-      )}
-      {screen === "loading" && <main className="screen-body" aria-busy="true">
-        <h1 tabIndex={-1}>Loading your profile</h1>
-        <p role="status">Checking your account…</p>
-        <div className="placeholder" aria-hidden="true"><div /><div /><div /></div>
-      </main>}
-      {screen === "entry-error" && <main className="screen-body">
-        <h1 tabIndex={-1}>Couldn’t load your profile</h1><ErrorText>{error}</ErrorText>
-        <Button tone="primary" onClick={signIn}>Try again</Button>
-        <Button tone="plain" onClick={() => { setError(""); setEntry("welcome"); }}>Back to sign-in</Button>
-      </main>}
-      {screen === "bad-qr" && <main className="screen-body">
-        <div className="screen-intro">
-          <h1 tabIndex={-1}>Gym link unavailable</h1>
-          <p>Scan the QR at your gym again, or continue without using this link.</p>
-        </div>
-        <Button tone="primary" onClick={closeGym}>{profile ? "Back to work out" : "Continue without a gym"}</Button>
-      </main>}
-      {screen === "gym-confirm" && gymEntry && gymEntry !== "invalid" && <GymConfirmation
-        gym={gymEntry} currentGym={gym} busy={busy} error={error} cancel={closeGym} confirm={() => void act(() => {
-          if (!profile) return;
-          setProfile({ ...profile, gymId: gymEntry.id });
-          setVisit(undefined);
-          closeGym();
-        })} />}
-      {screen === "onboarding" && <Onboarding gym={gymEntry === "invalid" ? undefined : gymEntry} openGym={openGym}
-        busy={busy} error={error} submit={(nextProfile) => {
-          void act(() => { setProfile(nextProfile); setEntry("app"); closeGym(); });
+  return <Shell signOutTo={gymCode || link.invalid ? path : "/"}>
+    {screen === "auth-error" && <main className="screen-body">
+      <div className="screen-intro"><h1 tabIndex={-1}>Sign in again</h1><p>Your ShowUp session expired.</p></div>
+      <SignOutButton redirectUrl={gymCode || link.invalid ? path : "/"}>
+        <Button tone="primary">Return to sign-in</Button>
+      </SignOutButton>
+    </main>}
+    {screen === "state-error" && <main className="screen-body">
+      <div className="screen-intro"><h1 tabIndex={-1}>Couldn’t load your profile</h1><ErrorText>{error}</ErrorText></div>
+      <Button tone="primary" onClick={() => void refresh()}>Try again</Button>
+    </main>}
+    {screen === "loading" && <Loading />}
+    {screen === "gym-loading" && <main className="screen-body" aria-busy="true">
+      <h1 tabIndex={-1}>Checking gym link</h1><p role="status">Finding your gym community…</p>
+    </main>}
+    {screen === "gym-error" && <main className="screen-body">
+      <div className="screen-intro"><h1 tabIndex={-1}>Gym link unavailable</h1>
+        <p>{gym && "error" in gym && !gym.invalid ? gym.error : "Scan the QR at your gym again, or continue without using this link."}</p>
+      </div>
+      {gym && "error" in gym && !gym.invalid && <Button onClick={() => { setGym(undefined); setAttempt(attempt + 1); }}>Try again</Button>}
+      <Button tone="primary" onClick={closeGym}>{profile ? "Back to work out" : "Continue without a gym"}</Button>
+    </main>}
+    {screen === "onboarding" && <Onboarding submitProfile={onboard} link={link} />}
+    {screen === "gym-confirm" && profile && gymCode && validGym && <main className="screen-body">
+      <div className="screen-intro"><h1 tabIndex={-1}>{profile.gymId ? "Switch gym" : "Join gym"}</h1>
+        <p>{profile.gymId ? "Changing your gym ends any visit at your current gym." : "Confirm that you want to join the gym from this QR link."}</p>
+      </div>
+      <div className="stack">
+        <Button tone="primary" busy={busy} onClick={async () => {
+          setGymError("");
+          try {
+            await change(() => client.joinGym({ gymCode, switchFromGymId: profile.gymId ?? undefined }));
+            closeGym();
+          } catch (failure) {
+            setGymError(errorMessage(failure));
+            await refresh();
+          }
+        }}>{profile.gymId ? "Switch gym" : "Join gym"}</Button>
+        <Button tone="plain" disabled={busy} onClick={closeGym}>Cancel</Button>
+        {gymError && <ErrorText>{gymError}</ErrorText>}
+      </div>
+    </main>}
+    {snapshot && state && !state.onboardingRequired && <>
+      {error && screen !== "auth-error" && <div className="stack recovery">
+        <ErrorText>{error}</ErrorText><Button onClick={() => void refresh()}>Refresh</Button>
+      </div>}
+      {screen === "searching" && activity?.status === "searching" && <SearchScreen key={activity.searchId}
+        activity={activity} client={client} clock={snapshot.clock} change={change} refresh={refresh}
+        stale={Boolean(error)} acknowledge={goToWorkout} />}
+      {screen === "matched" && activity?.status === "matched" && <MatchScreen key={activity.match.id}
+        match={activity.match} client={client} clock={snapshot.clock} change={change} refresh={refresh} busy={busy} />}
+      {screen === "completion" && completion && <Completion key={completion.match.id} result={completion}
+        clock={snapshot.clock} client={client} finish={(message) => {
+          rememberCompletion(completion.match.id);
+          goToWorkout(message);
         }} />}
-      {screen === "idle" && (
-        <main className="screen-body setup">
-          <div className="screen-intro">
-            <h1 tabIndex={-1}>Work out together</h1>
-            <p>Set the time and find someone to move with.</p>
-          </div>
-          <form className="stack form-stack" onSubmit={(event) => { event.preventDefault(); start(); }}>
-            <DurationPicker value={duration} onChange={setDuration} />
-            <div className="remote-setting">
-              <label className="check-field">
-                <input type="checkbox" checked={allowRemote} onChange={(event) => setAllowRemote(event.target.checked)} aria-describedby="remote-help" />
-                <span>Allow remote matches</span>
-              </label>
-              <p className="support" id="remote-help">We match by language and duration, with your gym community first. Remote matches happen only when you both opt in.</p>
-            </div>
-            <Button tone="primary" type="submit" busy={busy}>Find a companion <Icon as={ArrowRight} /></Button>
-            <ErrorText>{error}</ErrorText>
-          </form>
-          <p className="notice" role="status">{note}</p>
-          <GymVisitPanel key={gym?.id} gym={gym} visit={visit} setVisit={setVisit} open={openGym} />
-        </main>
-      )}
-      {screen === "buddies" && <Buddies buddy={buddy} plans={plans}
-        send={(plan) => setPlans((current) => [plan, ...current])}
-        respond={(id, status) => setPlans((current) => current.map((plan) => plan.id === id ? { ...plan, status } : plan))}
-        remove={removeBuddy} block={() => { if (buddy) block(buddy); }} find={() => goTo("idle")} />}
-      {screen === "searching" && activity.kind === "searching" && (
-        <main className="screen-body">
-          <div className="screen-intro">
-            <h1 tabIndex={-1}>Finding a companion</h1>
-            <p role="status">{searchStale ? "Reconnecting to match updates…" : "Looking for someone who shares your language and workout duration."}</p>
-          </div>
-          <dl className="details">
-            <div><dt><Icon as={Clock3} /> Duration</dt><dd>{activity.queue.durationMinutes} min</dd></div>
-            <div><dt><Icon as={Globe} /> Remote matches</dt><dd>{activity.queue.allowRemote ? "On" : "Off"}</dd></div>
-          </dl>
-          <div className="stack">
-            <Button busy={cancelAction === "cancel"} disabled={busy} onClick={() => cancelSearch("cancel")}>Cancel search</Button>
-            <Button tone="plain" busy={cancelAction === "solo"} disabled={busy} onClick={() => cancelSearch("solo")}>Continue solo</Button>
-            <ErrorText>{error}</ErrorText>
-          </div>
-        </main>
-      )}
-      {screen === "matched" && activity.kind === "matched" && (
-        <main className="screen-body">
-          <div className="screen-intro">
-            <h1 tabIndex={-1}>Meet your companion</h1>
-            <p role="status">{searchStale ? "Reconnecting to match updates…"
-              : activity.peerMode && activity.peerMode !== activity.mode ? "You chose different modes. You both need to agree."
-              : activity.mode ? "Waiting for your companion" : "Choose how you’ll work out together."}</p>
-          </div>
-          <div className="match-details">
-            <Identity person={activity.person} />
-            <p>{profile?.language} · {activity.duration} min</p>
-            {activity.person.sameGym && <p>Shared gym community</p>}
-          </div>
-          <form className="stack" onSubmit={(event) => { event.preventDefault(); acceptMatch(); }}>
-            <fieldset className="stack">
-              <legend>Session mode</legend>
-              <Choice name="session-mode" value="audio" checked={mode === "audio"} onChange={() => setMode("audio")}
-                detail="Talk during the workout. Your microphone starts muted.">Audio</Choice>
-              {activity.person.sameGym && <Choice name="session-mode" value="in_person" checked={mode === "in_person"}
-                onChange={() => setMode("in_person")} detail="Meet in person if you’re both at your shared gym.">In person</Choice>}
-            </fieldset>
-            <Button type="submit" tone="primary" busy={busy} disabled={activity.mode === mode && (!activity.peerMode || activity.peerMode === mode)}>
-              <Icon as={mode === "audio" ? Headphones : MapPin} /> {mode === "audio" ? "Accept audio" : "I’m at our gym · Accept"}
-            </Button>
-            <Button tone="danger" disabled={busy} onClick={leaveMatch}>Leave match</Button>
-            <ErrorText>{error}</ErrorText>
-          </form>
-        </main>
-      )}
-      {screen === "ended" && activity.kind === "ended" && (
-        <main className="screen-body">
-          <div className="screen-intro">
-            <h1 tabIndex={-1}>{activity.scheduled ? "Session complete" : "Session ended"}</h1>
-            <p>You shared a workout with {activity.person.name}.</p>
-          </div>
-          {blocked.includes(activity.person.name) ? <Button tone="primary" onClick={() => goTo("idle")}>Finish</Button> : <>
-            <p className="completion-copy">Choose Run It Back if you’d like to work out together again. You become buddies only when you both choose it.</p>
-            <div className="stack">
-              <Button tone="primary" busy={busy} onClick={() => finish(true)}><Icon as={Repeat2} /> Run It Back</Button>
-              <Button disabled={busy} onClick={() => finish(false)}>Finish</Button>
-              <ErrorText>{error}</ErrorText>
-            </div>
-          </>}
-        </main>
-      )}
-      {idle && <nav className="idle-nav" aria-label="Main navigation">
-        <button type="button" disabled={busy} aria-current={tab === "idle" ? "page" : undefined} onClick={() => goTo("idle")}><Icon as={Clock3} /> Work out</button>
-        <button type="button" disabled={busy} aria-current={tab === "buddies" ? "page" : undefined} onClick={() => goTo("buddies")}><Icon as={Users} /> Buddies</button>
+      {screen === "workout" && <WorkoutHome client={client} state={state} clock={snapshot.clock}
+        busy={busy} change={change} refresh={refresh} note={note} queue={queue} setQueue={setQueue} />}
+      {screen === "buddies" && <Buddies client={client} profileId={state.profile.id} clock={snapshot.clock}
+        find={() => goToWorkout()} change={change} />}
+      {(screen === "workout" || screen === "buddies") && <nav className="idle-nav" aria-label="Main navigation">
+        <button type="button" aria-current={tab === "workout" ? "page" : undefined} onClick={() => goToWorkout()}>
+          <Icon as={Clock3} /> Work out
+        </button>
+        <button type="button" aria-current={tab === "buddies" ? "page" : undefined} onClick={() => setTab("buddies")}>
+          <Icon as={Users} /> Buddies
+        </button>
       </nav>}
-    </div>
-  );
+    </>}
+  </Shell>;
+}
+
+function readAcknowledgment(key: string) {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
+function Account({ path, getToken }: { path: string; getToken: ReturnType<typeof useAuth>["getToken"] }) {
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const client = useMemo(() => createShowUpClient(getToken, () => setSessionExpired(true)), [getToken]);
+  return <SignedIn client={client} path={path} sessionExpired={sessionExpired} />;
+}
+
+function AuthenticatedApp({ path }: { path: string }) {
+  const { isSignedIn, sessionId, getToken } = useAuth();
+  if (isSignedIn) return <Account key={sessionId} getToken={getToken} path={path} />;
+
+  return <Welcome>
+    <SignInButton forceRedirectUrl={path} signUpForceRedirectUrl={path}>
+      <Button tone="primary">Continue with Google <Icon as={ArrowRight} /></Button>
+    </SignInButton>
+  </Welcome>;
+}
+
+export function App() {
+  const [path] = useState(() => {
+    const entry = gymLink(window.location.pathname);
+    if (entry.invalid) return "/join";
+    return entry.code ? `/join/${encodeURIComponent(entry.code)}` : "/";
+  });
+  return <>
+    <ClerkLoading><Shell><Loading /></Shell></ClerkLoading>
+    <ClerkFailed><Shell><main className="screen-body">
+      <h1>Sign-in unavailable</h1>
+      <p>Couldn’t load sign-in. Check your connection and try again.</p>
+      <Button tone="primary" onClick={() => window.location.reload()}>Try again</Button>
+    </main></Shell></ClerkFailed>
+    <ClerkLoaded><AuthenticatedApp path={path} /></ClerkLoaded>
+  </>;
 }

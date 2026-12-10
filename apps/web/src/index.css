@@ -72,7 +72,6 @@ svg { flex-shrink: 0; }
 
 .wordmark { font: 700 2rem/1 var(--font-display); letter-spacing: -0.015em; }
 .wordmark > span { color: var(--color-action); }
-.mock-label { color: var(--color-text-secondary); font-size: 0.875rem; line-height: 1.25rem; }
 
 .shell--welcome { max-width: none; padding: 0; }
 .welcome {
@@ -103,7 +102,6 @@ svg { flex-shrink: 0; }
   width: min(100%, 70rem);
   margin-inline: auto;
 }
-.welcome-masthead .mock-label { color: var(--color-text); }
 .welcome-bottom { display: grid; gap: var(--space-6); width: min(100%, 32.5rem); margin-inline: auto; }
 .welcome-copy { display: grid; gap: var(--space-3); }
 .welcome-copy h1 { font-size: clamp(2.5rem, 8vw, 4rem); }
@@ -371,3 +369,5 @@ dialog::backdrop { background: rgb(0 0 0 / 75%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.recovery { margin-block-start: var(--space-4); }

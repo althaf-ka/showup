@@ -1,19 +1,16 @@
-import { Check } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { durations } from "./mock";
-import type { Duration, Person } from "./mock";
+import type { Match, QueueInput } from "@showup/shared";
+const durations = [10, 15, 20] as const;
+type Duration = QueueInput["durationMinutes"];
 
-export function Icon({ as: Glyph }: { as: typeof Check }) {
+export function Icon({ as: Glyph }: { as: LucideIcon }) {
   return <Glyph aria-hidden="true" size={20} strokeWidth={2} />;
 }
 
 export function Wordmark() {
   return <span className="wordmark">ShowUp<span aria-hidden="true">.</span></span>;
-}
-
-export function MockLabel() {
-  return <span className="mock-label">Mock mode</span>;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -67,12 +64,12 @@ export function DurationPicker({ value, onChange }: { value: Duration; onChange:
   );
 }
 
-export function Identity({ person, local, status }: { person: Person; local?: boolean; status?: string }) {
-  const initials = person.name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("");
+export function Identity({ person, local, status }: { person: Pick<Match["companion"], "displayName">; local?: boolean; status?: string }) {
+  const initials = person.displayName.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("");
   return (
     <div className="identity">
       <div className={status === "Speaking" ? "initials speaking" : "initials"} aria-hidden="true">{initials}</div>
-      <p className="identity-name">{person.name}</p>
+      <p className="identity-name">{person.displayName}</p>
       {local && <span className="you-label">You</span>}
       {status && <span className="audio-status">{status}</span>}
     </div>
