@@ -10,5 +10,22 @@
   "dev": {
     "ip": "127.0.0.1",
     "port": 8787
+  },
+  "env": {
+    "demo": {
+      "name": "showup-server",
+      "workers_dev": true,
+      "durable_objects": {
+        "bindings": [{ "name": "SHOWUP_STATE", "class_name": "ShowUpState" }]
+      },
+      "vars": {
+        "CLERK_AUTHORIZED_PARTIES": "https://showup-server.demostore.workers.dev"
+      },
+      "assets": {
+        "directory": "../web/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api", "/api/*"]
+      }
+    }
   }
 }

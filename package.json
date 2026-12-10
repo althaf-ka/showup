@@ -10,7 +10,8 @@
     "dev:web": "pnpm --filter @showup/web dev",
     "dev:server": "pnpm --filter @showup/server dev",
     "typecheck": "pnpm -r run typecheck",
-    "build": "pnpm -r run build"
+    "build": "pnpm -r run build",
+    "deploy:demo": "pnpm --filter @showup/web build && pnpm --filter @showup/server exec wrangler deploy --env demo --keep-vars"
   },
   "devDependencies": {
     "typescript": "6.0.3"

@@ -17,6 +17,7 @@ The frontend integrates the jointly approved core MVP. The current backend revis
 | `pnpm typecheck` | Passed for shared, server and web. |
 | `pnpm --filter @showup/server exec wrangler types --check` | Passed. |
 | `pnpm build` | Passed for the web build and Wrangler dry run. |
+| `pnpm deploy:demo --dry-run` | Passed with the Vite assets and Hono Worker bundled for the demo. |
 | `pnpm -r run test` | Passed all 53 tests. |
 | Chromium and the local Worker | Two browser sessions exercised QR enrollment, visit management, matching and mode consent, muted audio and reconnect, failed-leave recovery, in-person sessions, mutual feedback, invitation acceptance and start, reporting, and persistent blocks. The Worker and SQLite were real. Clerk credentials and LiveKit media were supplied by test fixtures. |
 | Hono CLI `routes`, `request /api/health`, `snapshot --status-only` and `batch --compact` | Discovered 25 routes and passed 27 credential-free HTTP expectations on `workerd`, including the removed guest route. |
@@ -27,4 +28,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 ## Next action
 
-The local checkout has no configured Clerk or LiveKit credentials. Configure the [staging deployment](BACKEND-HANDOFF.md#staging-deployment) with a Clerk Google instance, LiveKit Cloud sandbox and same-origin HTTPS routing. Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm sign-in, audio, cleanup and stale-token rejection before demo sign-off.
+The web app and API share the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). The deployed version is `5cd16203-3213-40ce-9e33-6c1df7daaf6d`. The home page, built JavaScript, QR deep link, API health, signed-out state and API 404 passed remote HTTP checks. The Clerk key pair was verified against the configured development instance.
+
+Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm Google sign-in, audio, cleanup and stale-token rejection before demo sign-off.

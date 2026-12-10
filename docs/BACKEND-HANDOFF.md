@@ -1,6 +1,6 @@
 # ShowUp backend handoff
 
-M3 verified the core backend on local `workerd` with the production Hono entry point, SQLite Durable Object, signed Clerk fixtures and mocked Clerk and LiveKit HTTP. The frontend integrates the approved API for the workout journey. A hosted Worker, real Google sign-in, two-device audio and rejection of previously issued LiveKit tokens remain unverified.
+M3 verified the core backend on local `workerd` with the production Hono entry point, SQLite Durable Object, signed Clerk fixtures and mocked Clerk and LiveKit HTTP. The frontend integrates the approved API and the demo serves the web app and API from one Cloudflare Worker. Real Google sign-in, two-device audio and rejection of previously issued LiveKit tokens remain unverified.
 
 The [API contract](CONTRACT.md) lists all routes, bodies, responses and errors. Import the corresponding schemas and types from [`@showup/shared`](../packages/shared/src/contract.ts).
 
@@ -37,9 +37,9 @@ Copy [`.dev.vars.example`](../apps/server/.dev.vars.example) to the server works
 
 ## Staging deployment
 
-1. Use the Worker configuration in [`apps/server/wrangler.jsonc`](../apps/server/wrangler.jsonc). It binds `SHOWUP_STATE` to `ShowUpState` and declares the `v1` SQLite migration. Keep the binding, class name and migration history when updating a deployed Worker. Use a dedicated staging Worker and storage for demo data.
-2. Set the table's staging values on the same Worker. Store `CLERK_SECRET_KEY`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and the gym codes as Worker secrets. Use the Cloudflare dashboard or Wrangler secret commands. Use an exact frontend HTTPS origin in `CLERK_AUTHORIZED_PARTIES` and the matching publishable key in the frontend build. [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-3. From `apps/server`, run `pnpm build` for the Wrangler dry run. Once a staging target is approved and configured, deploy with `pnpm exec wrangler deploy` using that target's config. Route the frontend's same-origin `/api/*` to the Worker. The current Vite proxy serves loopback development only. Check the phone-accessible HTTPS origin for `GET /api/health` returning `200` and unsigned `GET /api/state` returning `401` before signing in. [Cloudflare Worker routes](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+1. Use the `demo` environment in [`apps/server/wrangler.jsonc`](../apps/server/wrangler.jsonc). It targets `showup-server`, publishes Vite's build with SPA fallback for QR links, and sends `/api` and `/api/*` to Hono. It retains the `SHOWUP_STATE` binding and `v1` SQLite migration. [Cloudflare SPA routing](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/)
+2. Configure the Worker secrets from the table above. The demo environment sets `CLERK_AUTHORIZED_PARTIES` to its public origin. Set `VITE_CLERK_PUBLISHABLE_KEY` for the same Clerk instance before building. Use the Cloudflare dashboard or pass `--secrets-file` with a protected release file when deploying. Existing secrets carry forward on later releases. [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+3. Run `pnpm deploy:demo --dry-run` from the project root to build and validate the bundle. Run `pnpm deploy:demo` to publish to the existing Cloudflare account. Verify the home page and a QR deep link, `GET /api/health` returning `200`, and unsigned `GET /api/state` returning `401` before testing sign-in on the [demo origin](https://showup-server.demostore.workers.dev).
 
 ## Known limitations
 
