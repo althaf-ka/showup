@@ -3,6 +3,10 @@
   "name": "showup-server",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-10",
+  "durable_objects": {
+    "bindings": [{ "name": "SHOWUP_STATE", "class_name": "ShowUpState" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShowUpState"] }],
   "dev": {
     "ip": "127.0.0.1",
     "port": 8787

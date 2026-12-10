@@ -2,7 +2,7 @@
 
 **Meet. Move. Repeat.**
 
-ShowUp helps adults who go to the gym alone find company for light cardio. This scaffold includes a landing placeholder and a working health endpoint.
+ShowUp helps adults who go to the gym alone find company for light cardio. The current milestone includes the web scaffold, public health endpoint and authenticated onboarding API.
 
 ## Local development
 
@@ -26,25 +26,26 @@ Both should return `{"data":{"ok":true}}`.
 
 ```sh
 pnpm typecheck
+pnpm -r run test
 pnpm build
 ```
 
 Type checking generates the Worker declarations locally. The build bundles the web app and performs a Worker dry run. Both apps write local output under their own `dist/` directories.
 
-## Planned authentication
+## Authentication
 
-The React app will use Clerk for Google-only sign-in, with no custom login or registration screens. After sign-in, the app will call `GET /api/state` to check whether onboarding is needed. Onboarding collects a language preference, adult confirmation and an optional gym code. The frontend will send the Clerk session token as `Authorization: Bearer <token>` on authenticated API requests.
+The Worker uses Clerk for authenticated state and onboarding. The React integration will use Clerk's Google sign-in flow and send a session token as `Authorization: Bearer <token>`. See the [backend handoff](docs/BACKEND-HANDOFF.md) for the Clerk setup and API contract.
 
 ## Environment
 
-The current setup runs without environment variables or credentials. At the audio milestone, Developer 1 can copy [the server environment example](apps/server/.dev.vars.example) to `apps/server/.dev.vars` and set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Keep those values on the server and out of Vite variables and version control.
+The public health check and fixture tests run without real credentials. For authenticated development, copy [the server environment example](apps/server/.dev.vars.example) to `apps/server/.dev.vars` and set the [Worker configuration](docs/BACKEND-HANDOFF.md#worker-configuration) for your Clerk development instance. Keep secret keys on the server and out of version control. The LiveKit values in the example are reserved for the audio milestone.
 
 ## Ownership
 
 | Location | Owner and scope |
 | --- | --- |
-| `apps/server` | Developer 1 owns the Hono Worker. Persistence, matching, audio tokens, safety and API tests follow in later milestones. |
+| `apps/server` | Developer 1 owns the Hono Worker, including authentication, onboarding persistence and backend tests. |
 | `apps/web` | Developer 2 owns the React, Vite and Tailwind app. Mobile UI, TanStack Query integration, audio client and UI tests follow in later milestones. |
 | `packages/shared`, `docs`, root tooling | Both developers own API types and Zod schemas, product scope, integration and demo. |
 
-Read the [PRD](docs/PRD.md) for product scope, the [API contract](docs/CONTRACT.md) for the draft interface, and the [handoff](docs/HANDOFF.md) for verified progress and next steps. Approve the contract together before starting features.
+Read the [PRD](docs/PRD.md) for product scope, the [API contract](docs/CONTRACT.md) for the shared interface, and the [handoff](docs/HANDOFF.md) for verified progress and next steps. Approve contract changes together before implementing them.

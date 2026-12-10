@@ -1,4 +1,10 @@
-# Reserved for the audio milestone. The scaffold does not need this file.
+CLERK_SECRET_KEY=
+CLERK_PUBLISHABLE_KEY=
+CLERK_ISSUER=
+CLERK_AUTHORIZED_PARTIES=http://127.0.0.1:5173
+PILOT_GYM_CODE=
+
+# Reserved for the audio milestone.
 LIVEKIT_URL=
 LIVEKIT_API_KEY=
 LIVEKIT_API_SECRET=

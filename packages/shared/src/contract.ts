@@ -26,13 +26,12 @@ export type Health = z.infer<typeof healthSchema>;
 export const acknowledgedSchema = z.object({ ok: z.literal(true) });
 export type Acknowledged = z.infer<typeof acknowledgedSchema>;
 
-export const guestInputSchema = z.strictObject({
-  displayName: nonEmptyText,
+export const onboardingInputSchema = z.strictObject({
   language: nonEmptyText,
   isAdult: z.literal(true),
   gymCode: nonEmptyText.optional(),
 });
-export type GuestInput = z.infer<typeof guestInputSchema>;
+export type OnboardingInput = z.infer<typeof onboardingInputSchema>;
 
 const companionSchema = z.object({
   id,
@@ -41,15 +40,10 @@ const companionSchema = z.object({
 });
 
 export const profileSchema = companionSchema.extend({
+  imageUrl: z.url().nullable(),
   gymId: id.nullable(),
 });
 export type Profile = z.infer<typeof profileSchema>;
-
-export const guestSchema = z.object({
-  profile: profileSchema,
-  guestToken: z.string().min(1),
-});
-export type Guest = z.infer<typeof guestSchema>;
 
 export const queueInputSchema = z.strictObject({
   durationMinutes,
@@ -75,8 +69,10 @@ export const sessionSchema = matchSchema.extend({
 });
 export type Session = z.infer<typeof sessionSchema>;
 
+const idleActivitySchema = z.object({ status: z.literal("idle") });
+
 export const activitySchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("idle") }),
+  idleActivitySchema,
   z.object({
     status: z.literal("searching"),
     queue: queueInputSchema,
@@ -93,11 +89,20 @@ export const activitySchema = z.discriminatedUnion("status", [
 ]);
 export type Activity = z.infer<typeof activitySchema>;
 
-export const stateSchema = z.object({
-  profile: profileSchema,
-  activity: activitySchema,
-  serverTime: utcTimestamp,
-});
+export const stateSchema = z.discriminatedUnion("onboardingRequired", [
+  z.object({
+    onboardingRequired: z.literal(true),
+    profile: z.null(),
+    activity: idleActivitySchema,
+    serverTime: utcTimestamp,
+  }),
+  z.object({
+    onboardingRequired: z.literal(false),
+    profile: profileSchema,
+    activity: activitySchema,
+    serverTime: utcTimestamp,
+  }),
+]);
 export type State = z.infer<typeof stateSchema>;
 
 export const acceptSessionInputSchema = z.strictObject({ mode: sessionMode });

@@ -5,13 +5,16 @@
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "wrangler types && tsc -p tsconfig.json",
-    "build": "wrangler deploy --dry-run --outdir dist"
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "test": "node --test"
   },
   "dependencies": {
+    "@clerk/backend": "3.36.0",
     "@showup/shared": "workspace:*",
-    "hono": "4.13.24"
+    "hono": "5.0.0"
   },
   "devDependencies": {
+    "@hono/cli": "1.0.0",
     "@types/node": "24.19.4",
     "wrangler": "4.171.1"
   }

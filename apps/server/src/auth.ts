@@ -1,0 +1,60 @@
+import { createClerkClient, type ClerkClient } from "@clerk/backend";
+import { createMiddleware } from "hono/factory";
+import { apiError } from "./error";
+
+export type ServerBindings = Env & {
+  CLERK_SECRET_KEY?: string;
+  CLERK_PUBLISHABLE_KEY?: string;
+  CLERK_ISSUER?: string;
+  CLERK_AUTHORIZED_PARTIES?: string;
+  PILOT_GYM_CODE?: string;
+};
+
+export type SessionEnv = {
+  Bindings: ServerBindings;
+  Variables: { clerkUserId: string; clerk: ClerkClient };
+};
+
+export const requireSession = createMiddleware<SessionEnv>(async (c, next) => {
+  c.header("Cache-Control", "no-store");
+
+  const token = c.req
+    .header("Authorization")
+    ?.match(/^Bearer +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i)?.[1];
+  if (!token) {
+    return c.json(apiError("UNAUTHORIZED", "Sign in to continue"), 401);
+  }
+
+  const { CLERK_SECRET_KEY, CLERK_PUBLISHABLE_KEY, CLERK_ISSUER } = c.env;
+  const authorizedParties = (c.env.CLERK_AUTHORIZED_PARTIES ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  const issuer = CLERK_ISSUER?.trim();
+  if (!CLERK_SECRET_KEY || !CLERK_PUBLISHABLE_KEY || !issuer || authorizedParties.length === 0) {
+    return c.json(apiError("SERVICE_UNAVAILABLE", "Sign-in verification is unavailable"), 503);
+  }
+
+  const clerk = createClerkClient({
+    secretKey: CLERK_SECRET_KEY,
+    publishableKey: CLERK_PUBLISHABLE_KEY,
+  });
+  // Give Clerk only the Bearer header so cookies and handshake parameters cannot authenticate API calls.
+  const request = new Request(new URL("/", c.req.url), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const result = await clerk.authenticateRequest(request, {
+    acceptsToken: "session_token",
+    authorizedParties,
+    issuer,
+    clockSkewInMs: 0,
+  });
+  const auth = result.toAuth();
+  if (!auth?.isAuthenticated || !auth.userId || !auth.sessionId) {
+    return c.json(apiError("UNAUTHORIZED", "Sign in to continue"), 401);
+  }
+
+  c.set("clerkUserId", auth.userId);
+  c.set("clerk", clerk);
+  await next();
+});
