@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "showup-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8787
+  }
+}
