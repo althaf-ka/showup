@@ -72,6 +72,7 @@ svg { flex-shrink: 0; }
 
 .wordmark { font: 700 2rem/1 var(--font-display); letter-spacing: -0.015em; }
 .wordmark > span { color: var(--color-action); }
+.masthead-account { display: flex; align-items: center; gap: var(--space-2); }
 
 .shell--welcome { max-width: none; padding: 0; }
 .welcome {
@@ -289,17 +290,20 @@ svg { flex-shrink: 0; }
 .details dd { font-weight: 600; }
 .match-details { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6); border-block: 1px solid var(--color-outline); text-align: center; }
 .identity { display: grid; justify-items: center; align-content: start; gap: var(--space-2); min-width: 0; text-align: center; overflow-wrap: anywhere; }
-.initials {
+.avatar {
   display: grid;
   place-items: center;
   inline-size: min(100%, 5.5rem);
   aspect-ratio: 1;
+  overflow: hidden;
   background: var(--color-surface);
   border: 1px solid var(--color-outline);
   border-radius: 50%;
   font: 700 1.75rem/1 var(--font-display);
 }
-.initials.speaking { outline: 2px solid var(--color-action); outline-offset: 3px; }
+.avatar > img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.avatar.speaking { outline: 2px solid var(--color-action); outline-offset: 3px; }
+.avatar.account-avatar { inline-size: 2.25rem; font-size: 0.9375rem; }
 .identity-name { font-weight: 600; color: var(--color-text); }
 .you-label, .audio-status { color: var(--color-text-secondary); font-size: 0.875rem; line-height: 1.25rem; }
 .audio-status { min-block-size: 2.5rem; }
@@ -328,7 +332,7 @@ svg { flex-shrink: 0; }
 .empty-state { border-block: 1px solid var(--color-outline); padding-block: var(--space-6); }
 .empty-state > svg { color: var(--color-text-secondary); }
 .buddy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-6); padding-block: var(--space-6); border-block: 1px solid var(--color-outline); }
-.buddy-row .initials { width: 3.5rem; }
+.buddy-row .avatar { width: 3.5rem; }
 .buddy-actions { display: grid; gap: var(--space-2); }
 .invitations { gap: var(--space-4); }
 .plan-list { list-style: none; }

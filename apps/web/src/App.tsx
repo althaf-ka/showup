@@ -1,4 +1,4 @@
-import { ClerkFailed, ClerkLoaded, ClerkLoading, SignInButton, SignOutButton, useAuth } from "@clerk/react";
+import { ClerkFailed, HandleSSOCallback, SignOutButton, useAuth, useSignIn, useUser } from "@clerk/react";
 import { ArrowRight, Clock3, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -10,7 +10,7 @@ import welcomePhoto from "./assets/golden-gym-motion.png";
 import { Buddies } from "./buddies";
 import { SessionScreen } from "./session";
 import { useShowUpState } from "./state";
-import { Button, ErrorText, Icon, Wordmark } from "./ui";
+import { Avatar, Button, ErrorText, Icon, Wordmark } from "./ui";
 import { Completion, MatchScreen, SearchScreen, WorkoutHome } from "./workout";
 
 function gymLink(path: string): { code?: string; invalid: boolean } {
@@ -27,12 +27,15 @@ function gymLink(path: string): { code?: string; invalid: boolean } {
   return { invalid: true };
 }
 
-function Shell({ children, signOutTo }: { children: ReactNode; signOutTo?: string }) {
+function Shell({ children, signOutTo, avatar }: { children: ReactNode; signOutTo: string; avatar: ReactNode }) {
   return (
     <div className="shell">
       <header className="masthead">
         <Wordmark />
-        {signOutTo && <SignOutButton redirectUrl={signOutTo}><Button tone="plain">Sign out</Button></SignOutButton>}
+        <div className="masthead-account">
+          {avatar}
+          <SignOutButton redirectUrl={signOutTo}><Button tone="plain">Sign out</Button></SignOutButton>
+        </div>
       </header>
       {children}
     </div>
@@ -160,6 +163,7 @@ type ResolvedGym = { gymId: string } | { error: string; invalid: boolean };
 function SignedIn({ client, path, sessionExpired }: {
   client: ShowUpClient; path: string; sessionExpired: boolean;
 }) {
+  const { user } = useUser();
   const { snapshot, error, busy, refresh, change } = useShowUpState(client);
   const [link, setLink] = useState(() => gymLink(path));
   const [gym, setGym] = useState<ResolvedGym>();
@@ -171,6 +175,10 @@ function SignedIn({ client, path, sessionExpired }: {
   const state = snapshot?.state;
   const activity = state?.activity;
   const profile = state?.profile;
+  const avatar = {
+    displayName: user?.fullName?.trim() || profile?.displayName || "ShowUp member",
+    imageUrl: user?.hasImage ? user.imageUrl : null,
+  };
   const feedbackKey = profile ? `showup:finished:${profile.id}` : undefined;
   const [finishedId, setFinishedId] = useState<string>();
   const acknowledged = finishedId ?? (feedbackKey ? readAcknowledgment(feedbackKey) : undefined);
@@ -240,7 +248,7 @@ function SignedIn({ client, path, sessionExpired }: {
 
   if (screen === "active" && snapshot && state && !state.onboardingRequired && activity?.status === "active") {
     const session = activity.session;
-    return <div className="shell"><SessionScreen key={session.id} session={session} profile={state.profile}
+    return <div className="shell"><SessionScreen key={session.id} session={session} profile={{ ...state.profile, imageUrl: avatar.imageUrl }}
       client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh}
       end={async () => {
         try { await change(() => client.end(session.id)); }
@@ -248,7 +256,8 @@ function SignedIn({ client, path, sessionExpired }: {
       }} /></div>;
   }
 
-  return <Shell signOutTo={gymCode || link.invalid ? path : "/"}>
+  return <Shell signOutTo={gymCode || link.invalid ? path : "/"}
+    avatar={<Avatar person={avatar} className="account-avatar" label={avatar.displayName} />}>
     {screen === "auth-error" && <main className="screen-body">
       <div className="screen-intro"><h1 tabIndex={-1}>Sign in again</h1><p>Your ShowUp session expired.</p></div>
       <SignOutButton redirectUrl={gymCode || link.invalid ? path : "/"}>
@@ -330,30 +339,92 @@ function Account({ path, getToken }: { path: string; getToken: ReturnType<typeof
   return <SignedIn client={client} path={path} sessionExpired={sessionExpired} />;
 }
 
-function AuthenticatedApp({ path }: { path: string }) {
-  const { isSignedIn, sessionId, getToken } = useAuth();
-  if (isSignedIn) return <Account key={sessionId} getToken={getToken} path={path} />;
+const oauthCallbackPath = "/sso-callback";
 
-  return <Welcome>
-    <SignInButton forceRedirectUrl={path} signUpForceRedirectUrl={path}>
-      <Button tone="primary">Continue with Google <Icon as={ArrowRight} /></Button>
-    </SignInButton>
-  </Welcome>;
+function signInPath(pathname: string) {
+  const entry = gymLink(pathname);
+  if (entry.invalid) return "/join";
+  return entry.code ? `/join/${encodeURIComponent(entry.code)}` : "/";
 }
 
 export function App() {
-  const [path] = useState(() => {
-    const entry = gymLink(window.location.pathname);
-    if (entry.invalid) return "/join";
-    return entry.code ? `/join/${encodeURIComponent(entry.code)}` : "/";
+  const { isLoaded, isSignedIn, sessionId, getToken } = useAuth();
+  const { signIn } = useSignIn();
+  const [returnTo] = useState(() => {
+    const { pathname, search } = window.location;
+    if (pathname !== oauthCallbackPath) return signInPath(pathname);
+    return signInPath(new URLSearchParams(search).get("returnTo") ?? "/");
   });
-  return <>
-    <ClerkLoading><Shell><Loading /></Shell></ClerkLoading>
-    <ClerkFailed><Shell><main className="screen-body">
-      <h1>Sign-in unavailable</h1>
-      <p>Couldn’t load sign-in. Check your connection and try again.</p>
-      <Button tone="primary" onClick={() => window.location.reload()}>Try again</Button>
-    </main></Shell></ClerkFailed>
-    <ClerkLoaded><AuthenticatedApp path={path} /></ClerkLoaded>
-  </>;
+  const [finishing, setFinishing] = useState(() => window.location.pathname === oauthCallbackPath);
+  const [redirecting, setRedirecting] = useState(false);
+  const [signInIssue, setSignInIssue] = useState("");
+
+  useEffect(() => {
+    const restoreButton = (event: PageTransitionEvent) => {
+      if (event.persisted) setRedirecting(false);
+    };
+    window.addEventListener("pageshow", restoreButton);
+    return () => window.removeEventListener("pageshow", restoreButton);
+  }, []);
+
+  function returnToWelcome(message = "") {
+    window.history.replaceState(null, "", returnTo);
+    setFinishing(false);
+    setSignInIssue(message);
+  }
+
+  async function continueWithGoogle() {
+    if (!isLoaded || redirecting) return;
+    setSignInIssue("");
+    setRedirecting(true);
+    const callback = new URL(oauthCallbackPath, window.location.origin);
+    if (returnTo !== "/") callback.searchParams.set("returnTo", returnTo);
+    try {
+      const { error } = await signIn.sso({
+        strategy: "oauth_google",
+        redirectCallbackUrl: callback.href,
+        redirectUrl: new URL(returnTo, window.location.origin).href,
+      });
+      if (!error) return;
+    } catch {
+      // Keep ShowUp's sign-in screen available if OAuth fails to start.
+    }
+    setRedirecting(false);
+    setSignInIssue("Couldn’t start Google sign-in. Try again.");
+  }
+
+  if (!finishing && isLoaded && isSignedIn) {
+    return <Account key={sessionId} getToken={getToken} path={returnTo} />;
+  }
+
+  return <Welcome>
+    {finishing ? <>
+      <p className="support" role="status">Finishing Google sign-in…</p>
+      {isLoaded && <HandleSSOCallback
+        navigateToApp={({ session, decorateUrl }) => {
+          if (session?.currentTask) {
+            returnToWelcome("Your Google account needs another sign-in step. Try again or contact support.");
+            return;
+          }
+          const destination = decorateUrl(returnTo);
+          if (destination === returnTo) {
+            window.history.replaceState(null, "", returnTo);
+            setFinishing(false);
+          } else {
+            window.location.replace(destination);
+          }
+        }}
+        navigateToSignIn={() => returnToWelcome("Google sign-in couldn’t finish. Try again.")}
+        navigateToSignUp={() => returnToWelcome("Google sign-up couldn’t finish. Try again or contact support.")}
+      />}
+      <Button tone="plain" onClick={() => returnToWelcome()}>Back to sign-in</Button>
+    </> : <Button tone="primary" busy={redirecting} disabled={!isLoaded} onClick={() => void continueWithGoogle()}>
+      {redirecting ? "Opening Google…" : "Continue with Google"} <Icon as={ArrowRight} />
+    </Button>}
+    {signInIssue && <ErrorText>{signInIssue}</ErrorText>}
+    <ClerkFailed>
+      <ErrorText>Couldn’t load Google sign-in. Check your connection and try again.</ErrorText>
+      <Button tone="plain" onClick={() => window.location.reload()}>Try again</Button>
+    </ClerkFailed>
+  </Welcome>;
 }
