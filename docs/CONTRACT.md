@@ -1,68 +1,90 @@
 # ShowUp API contract
 
-**Jointly approved for Backend Milestone 1.** Health, state and onboarding are in scope for this milestone. The remaining routes describe proposed interfaces for later milestones. The browser and Worker share types and validation schemas from `@showup/shared` in [contract.ts](../packages/shared/src/contract.ts).
+**Jointly approved for Backend M2.** The Worker and browser use the schemas in [`@showup/shared`](../packages/shared/src/contract.ts). M2 adds gym visits, workouts, safety, buddies and invitations. The existing M1 health, state and onboarding routes and onboarding body carry forward. State and the draft workout types gain the fields described below.
 
 ## Conventions
 
-- All paths are under `/api`. Success uses `{ data: T }`. Failure uses `{ error: { code: string, message: string } }` and an appropriate HTTP error status. The code is stable for clients and the message is safe to display. The draft uses `INVALID_INPUT` (400), `UNAUTHORIZED` (401), `NOT_FOUND` (404) and `CONFLICT` (409) for the corresponding cases.
-- IDs are opaque strings. Timestamps are ISO 8601 UTC strings ending in `Z`. The server provides event times and session deadlines. A requested invitation start time is client input, validated and confirmed by the server.
-- Health is public. The frontend signs in with Google through Clerk and sends a Clerk session token as `Authorization: Bearer <token>` to authenticated endpoints. The server resolves the acting user from that credential. Require ownership of a buddy relationship or participation in a session or invitation before exposing it or accepting a mutation. Treat inaccessible resources as missing.
-- Successful routes return HTTP 200 with the response type below inside `data`. Requests with a body use JSON. `Acknowledged` is `{ ok: true }`.
+- All paths are under `/api`. Success is HTTP 200 with `{ data: T }`. Failure is `{ error: { code: string, message: string } }`. `Acknowledged` is `{ ok: true }`.
+- Health is public. Every other route requires a current Clerk session token in `Authorization: Bearer <token>` and uses `Cache-Control: no-store`. The server resolves the acting user from Clerk. Access to workouts, buddies and invitations is participant-scoped.
+- Send strict JSON objects for routes with a body. IDs and versions are opaque. Server timestamps are UTC ISO 8601 ending in `Z`. Duration is 10, 15 or 20 minutes. A session mode is `audio` or `in_person`.
+- The API keeps Clerk IDs, email addresses, gym codes, adult confirmations, individual feedback and reports private. Companion payloads contain only `id`, `displayName` and `language`. A gym visit is self-reported presence and expires at the server deadline.
 
 ## Routes
 
 | Method and path | JSON body | Response data |
 | --- | --- | --- |
-| `GET /health` | — | `Health` (`{ ok: true }`) |
+| `GET /health` | — | `{ ok: true }` |
 | `GET /state` | — | `State` |
-| `POST /onboarding` | `OnboardingInput` | `State` |
-| `POST /queue` | `QueueInput` | `State` |
-| `POST /queue/cancel` | — | `State` |
-| `POST /sessions/:id/accept` | `AcceptSessionInput` | `State` |
+| `POST /onboarding` | `{ language, isAdult: true, gymCode? }` | `State` |
+| `POST /gyms/resolve` | `{ gymCode }` | `{ gymId }` |
+| `POST /gyms/join` | `{ gymCode, switchFromGymId? }` | `State` |
+| `POST /gym-visits/check-in` | `{ checkInVersion, gymCode? }` | `State` |
+| `POST /gym-visits/checkout` | `{ visitId }` | `State` |
+| `POST /gym-visits/extend` | `{ visitId, visitVersion }` | `State` |
+| `POST /queue` | `{ durationMinutes, allowRemote, joinVersion }` | `State` |
+| `POST /queue/renew` | `{ searchId }` | `State` |
+| `POST /queue/cancel` | `{ searchId }` | `State` |
+| `POST /sessions/:id/accept` | `{ mode }` | `State` |
+| `POST /sessions/:id/decline` | — | `State` |
 | `POST /sessions/:id/end` | — | `State` |
 | `POST /sessions/:id/audio-token` | — | `AudioToken` |
-| `POST /sessions/:id/feedback` | `FeedbackInput` | `Acknowledged` |
+| `POST /sessions/:id/feedback` | `{ runItBack: boolean }` | `Acknowledged` |
 | `GET /buddies` | — | `Buddy[]` |
 | `DELETE /buddies/:id` | — | `Acknowledged` |
 | `GET /invites` | — | `Invitation[]` |
-| `POST /invites` | `InviteInput` | `Invitation` |
-| `POST /invites/:id/respond` | `RespondToInviteInput` | `Invitation` |
-| `POST /blocks` | `BlockInput` | `Acknowledged` |
-| `POST /reports` | `ReportInput` | `Acknowledged` |
+| `POST /invites` | `{ buddyId, startsAt, durationMinutes, mode }` | `Invitation` |
+| `POST /invites/:id/respond` | `{ response: "accept" \| "decline" }` | `Invitation` |
+| `POST /invites/:id/cancel` | — | `Invitation` |
+| `POST /invites/:id/start` | — | `State` |
+| `POST /blocks` | `{ userId }` | `Acknowledged` |
+| `POST /reports` | `{ userId, reason, sessionId? }` | `Acknowledged` |
 
-## Request and response types
+## State
 
-| Type | Shape |
+| Type | Fields |
 | --- | --- |
-| `OnboardingInput` | Strict JSON object containing `language: string`, `isAdult: true` and optional `gymCode: string`. Both strings are trimmed and must be nonempty when supplied. |
-| `Profile` | `id: string` (ShowUp ID), `displayName: string`, `imageUrl: string \| null` (URL), `language: string`, `gymId: string \| null` |
-| `QueueInput` | `durationMinutes: 10 \| 15 \| 20`, `allowRemote: boolean` |
-| `State` | `serverTime: string` and either `{ onboardingRequired: true, profile: null, activity: { status: "idle" } }` or `{ onboardingRequired: false, profile: Profile, activity: Activity }`. In Milestone 1, activity is always idle. |
-| `Activity` | Discriminated by `status`. `idle` has no payload. `searching` has `queue: QueueInput` and `queuedAt`. `matched` has `match: Match`. `active` has `session: Session`. `ended` has `match: Match`, nullable `startedAt` and `endedAt`. |
-| `Match` | `id`, `companion` (public `id`, `displayName`, `language`), `durationMinutes`, `sameGym: boolean`, `matchedAt`, nullable `yourAcceptedMode` and `companionAcceptedMode` |
-| `Session` | `Match` fields plus `mode`, `startedAt`, `scheduledEndAt`. The session keeps the match ID. |
-| `AcceptSessionInput` | `mode: "audio" \| "in_person"`. This mode enum also applies to sessions and invitations. |
-| `AudioToken` | `url`, `roomName`, `token`, `expiresAt` |
-| `FeedbackInput` | `runItBack: boolean` |
-| `Buddy` | Relationship `id`, public `companion`, `connectedAt` |
-| `InviteInput` | `buddyId`, `startsAt`, `durationMinutes`, `mode` |
-| `Invitation` | `InviteInput` fields plus `id`, `proposedBy` (ShowUp user ID), `status: "pending" \| "accepted" \| "declined"`, `createdAt` |
-| `RespondToInviteInput` | `response: "accept" \| "decline"` |
-| `BlockInput` | `userId` |
-| `ReportInput` | `userId`, `reason`, optional `sessionId` |
+| `State` | `serverTime`, `onboardingRequired`, `profile`, `activity`, nullable `gymVisit`, `gymCheckInVersion`, `queueJoinVersion` and `lastSession`. Before onboarding, activity is idle and all five nullable fields, including profile, are null. |
+| `Profile` | `id`, `displayName`, nullable `imageUrl`, `language`, nullable `gymId`. |
+| `GymVisit` | `id`, `gymId`, `checkedInAt`, `expiresAt`, `version`. |
+| Idle activity | `{ status: "idle" }`. |
+| Searching activity | `{ status: "searching", queue: { durationMinutes, allowRemote }, queuedAt, searchId, expiresAt }`. |
+| Matched activity | `{ status: "matched", match: Match }`. |
+| Active activity | `{ status: "active", session: Session }`. |
+| `EndedActivity` | `{ status: "ended", match: Match, startedAt, endedAt, reason, feedbackUntil }`. `startedAt` and `feedbackUntil` can be null. Reasons are `completed`, `declined`, `expired`, `left` and `failed`. `lastSession` holds the most recent ended activity even during a new search or workout. |
+| `Match` | `id`, `companion`, `durationMinutes`, `sameGym` (shared non-null membership), `matchedAt`, `acceptBy`, `availableModes` and nullable `yourAcceptedMode` and `companionAcceptedMode`. |
+| `Session` | `Match` fields plus `mode`, `startedAt` and `scheduledEndAt`. Keeps the match ID. |
+| `AudioToken` | `url`, `roomName`, `token`, `expiresAt`. |
+| `Buddy` | Relationship `id`, `companion`, `connectedAt`. |
+| `Invitation` | Proposal fields plus `id`, `proposedBy` (ShowUp ID), `status` (`pending`, `accepted`, `declined`, `cancelled`) and `createdAt`. |
 
-## Lifecycle and privacy
+### Onboarding and gym visits
 
-- State reads report whether a completed ShowUp profile exists. Onboarding creates it from the verified Clerk identity and saves the language, adult confirmation and optional gym membership. Read the name and photo from Clerk. Use `ShowUp member` when a name is missing and `null` when a photo is missing. Match the gym code exactly after trimming. Omitting it gives a null `gymId`. Repeating onboarding with a valid body returns the saved profile and preserves the original choices.
-- For state and onboarding, missing or rejected credentials and pending Clerk sessions return `401 UNAUTHORIZED`. An invalid onboarding body returns `400 INVALID_INPUT`. An unknown gym code for a new profile returns `400 INVALID_GYM_CODE`. Missing Worker auth configuration or a failed Clerk profile lookup returns `503 SERVICE_UNAVAILABLE`. Unexpected Worker errors return `500 INTERNAL_ERROR`. See the [backend handoff](BACKEND-HANDOFF.md) for integration details.
-- Responses omit Clerk user and session identifiers, authentication tokens, email addresses, adult confirmation and gym codes.
-- Keep at most one queue entry or live match per user. Pair atomically, preferring eligible same-gym entries with a common language and duration. A pair outside the same gym community is eligible only when both allow remote matching. Recheck availability and blocks in the pairing operation.
-- Use REST polling of `GET /state` while searching, matched or active. Cancel only a pending search. Use the session end route to leave after pairing. Both participants must accept the same mode before activation. In-person acceptance confirms the participant is at the shared gym. The server sets the activity deadline when the session starts and makes end requests safe to retry.
-- Issue short-lived, room-scoped audio tokens only to participants of an active audio session. Joining requires an explicit user action and starts muted. Follow the PRD's recording and camera restrictions.
-- Accept feedback from participants only after a workout session has started and ended. Both choices return the same acknowledgment. Create at most one buddy connection per pair, atomically, when both have privately chosen Run It Back and neither has blocked the other. The connection becomes visible via `GET /buddies`. Keep individual choices out of state, feedback responses and notifications.
-- Only connected buddies can invite one another. The proposal counts as the sender's confirmation. Only the recipient may accept or decline. Validate that a proposed start is in the future and that an in-person invite belongs to a shared gym.
-- A block in either direction prevents pairing, buddy creation and invitations. End the pair's current session, revoke ongoing audio access, remove their buddy connection and hide their invitations. Keep the blocker and reports private. Where a report includes a session ID, verify the reporter and reported user were its participants.
+- Onboarding trims language and optional gym code and saves the Clerk name and photo. Missing name becomes `ShowUp member` and missing photo becomes null. A valid repeated onboarding request preserves the existing profile.
+- Resolve codes exactly after trimming. Resolve works before onboarding. Joining the currently saved gym preserves the visit. To switch, confirm with the user and send their current `profile.gymId` as `switchFromGymId`. Switches release an existing search, clear the previous visit and rotate check-in and search preconditions. Pending or active workouts must be ended first.
+- Check in separately with the current `gymCheckInVersion` as `checkInVersion`. With a code, the resolved gym must match membership. An active visit is reused without extending it. Once it ends, the consumed version cannot create another visit. Visits last 90 minutes by default. Checkout only affects the referenced visit. Extend adds 30 minutes once per visit version. Refresh after expiry or a stale mutation.
 
-## Implementation direction
+### Queue and workout
 
-Use one SQLite-backed Durable Object for pilot state and a REST API with polling. The backend will issue LiveKit Cloud room tokens. Agree on any contract edits in the same change as the shared schemas before implementing affected routes.
+- Start with `queueJoinVersion` as `joinVersion`. Reuse the same version and body to retry. A duplicate for the current search keeps its original place and expiry. After that search is gone, the version returns a conflict. Renew only the named search. Cancel is idempotent and an old search ID cannot cancel a newer search.
+- The search lease defaults to 60 seconds. Poll state about every two seconds and renew around every 20 seconds while search is explicitly enabled. Polling does not renew. The server ranks eligible same-visit, same-community and remote candidates in that order, then oldest first. Language and duration must match. Outside a shared active visit, queue matches require bilateral remote opt-in. In-person acceptance requires an active shared visit and both users choosing that mode.
+- The acceptance window defaults to 30 seconds. A pending participant can change their mode until both agree. The second matching acceptance starts the timer. Decline, end and timeout release both reservations without requeueing. A stale terminal-session mutation cannot change a newer workout. A visit ending does not terminate agreed audio.
+- Request an audio token only after mutual audio acceptance and an explicit media join or reconnect action. Tokens expire in at most 60 seconds and no later than the workout deadline. Start muted. At end, block or deadline, the Worker denies fresh tokens and schedules room revocation and deletion. A provider outage can delay disconnection. Use explicit leave and the workout deadline as the fallback when the media client disconnects.
+
+### Feedback, invitations and safety
+
+- Within 24 hours of a started workout ending, either participant can submit their first Run It Back choice. Both choices and retries acknowledge identically. The only public result is a buddy connection after mutual yes. A relevant report or block suppresses buddy creation without exposing private decisions.
+- Only buddies can send invitations. Use a future UTC start and display it in the user's timezone. The proposal counts as the sender's confirmation. Only the recipient may accept or decline. The proposer may cancel a future pending or accepted plan. Repeating an identical proposal returns the existing invitation, including a terminal status. Reschedule by proposing a different time. Disconnecting or blocking removes access to that relationship's invitations.
+- Either buddy may explicitly open a pending match for an accepted invitation from five minutes before until fifteen minutes after the scheduled start. Both must be free, and both must explicitly accept the prescribed mode. One invitation allocates at most one match. In-person plans require shared membership and active shared visits at workout acceptance.
+- Blocks prevent future pairing and audio credentials for the pair, end their pending or active workout and remove buddy and invitation access. The public terminal reason follows the ordinary decline or leave path. A report must identify the other participant of the named session or a current buddy when no session is supplied. Reasons are trimmed, nonempty and at most 500 characters. Reports have no user-facing read route.
+
+## Errors and recovery
+
+| Status | Code and meaning |
+| --- | --- |
+| 400 | `INVALID_INPUT` for malformed or invalid JSON. `INVALID_GYM_CODE` for an unknown code. |
+| 401 | `UNAUTHORIZED` for missing, rejected or pending Clerk sessions. Reacquire a session token or sign in. |
+| 404 | `NOT_FOUND` for missing routes, unavailable objects and objects outside the caller's scope. |
+| 409 | `CONFLICT` for a stale or unavailable transition. Refresh state or invitations. `ONBOARDING_REQUIRED`, `GYM_SWITCH_CONFIRMATION_REQUIRED`, `GYM_MEMBERSHIP_REQUIRED` and `STALE_GYM_VISIT` identify the gym and onboarding recovery paths. |
+| 429 | `RATE_LIMITED`. Per-user fixed windows permit 30 queue join/renew attempts per minute, 15 eligible audio requests per minute, 20 invite proposals per hour and 10 relevant reports per hour. |
+| 503 | `SERVICE_UNAVAILABLE` for unavailable Clerk configuration/profile or LiveKit configuration/provisioning. Retry while the operation is still applicable. |
+| 500 | `INTERNAL_ERROR` for unexpected Worker errors. |

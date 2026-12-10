@@ -1,158 +1,62 @@
 # ShowUp backend handoff
 
-The Milestone 1 contract is jointly approved and implemented. Local Worker verification passed using Clerk API fixtures. The live Clerk and Google smoke test is pending. The [M1.2 frontend integration proposal](#m12-frontend-integration-proposal) is awaiting approval from both developers.
+M2 implements the jointly approved core backend. The authoritative route, body, response and error reference is the [API contract](CONTRACT.md). Import the corresponding schemas and types from [`@showup/shared`](../packages/shared/src/contract.ts). The frontend can integrate against the local Worker. The live Clerk Google sign-in, two-device audio and stale-token rejection checks remain open.
+
+| Feature | Verification |
+| --- | --- |
+| Clerk, onboarding and gym membership | Real Clerk SDK and SQLite-backed Worker with signed fixtures and mocked Clerk HTTP. Local onboarding and restart persistence passed. Google sign-in awaits live verification. |
+| QR code resolution and gym visits | Gym resolution, joining, switching, visit check-in, expiry, checkout and extension are implemented. Local SQLite and Worker fixture coverage passed. The frontend owns the QR landing and confirmation screens. |
+| Matching and sessions | Local fixtures cover shared-visit eligibility, bilateral remote consent, parallel matching, leases, acceptance, cancellation, stale actions and blocks. |
+| Audio and cleanup | Real SDK signing on `workerd`, mocked LiveKit RoomService, and a test-only accelerated deadline cover grants, authorization, termination and durable retry across restart. Live audio and provider revocation remain open. |
+| Private feedback, buddies, invitations and safety | Local fixtures cover private Run It Back, deduplicated buddies, invitation confirmation and explicit start, cancellation, scoped reports and blocked rematching. |
+| P1 | Weekly goals, progress and other optional features are deferred. |
 
 ## Frontend integration
 
-- Set `VITE_CLERK_PUBLISHABLE_KEY` in `apps/web/.env.local` to the publishable key for the same Clerk instance as the Worker. Developer 2 can follow the Clerk React quickstart for `@clerk/react` and `ClerkProvider`. [Clerk setup guide](https://clerk.com/SKILL.md) · [React quickstart](https://clerk.com/docs/react/getting-started/quickstart)
-- In the Clerk Dashboard for that instance, enable Google as the sole sign-in and sign-up method. Disable password, email or SMS codes, and any other providers. Keep the Worker secret key server-side. [Clerk Google setup](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/google) · [Sign-in options](https://clerk.com/docs/guides/configure/auth-strategies/sign-up-sign-in-options)
-- After Clerk sign-in, use `useAuth().getToken()` without a template to get the current session token for each authenticated request. Wait for Clerk to load and for a token to be available before calling the API. Pass `Authorization: Bearer <token>` on both state and onboarding. Keep the token out of application logs, persistent app storage and request bodies. [Clerk authenticated requests](https://clerk.com/docs/guides/development/making-requests)
-- Use relative `/api` URLs with the Vite proxy. The expected local browser origin is `http://127.0.0.1:5173`. Include that exact origin in the Worker's configured authorized parties when using the local frontend.
-
-## M1.2 frontend integration proposal
-
-**Status: proposed for Developer 1 and Developer 2 review.** The live API still follows the [approved M1 contract](CONTRACT.md). After joint approval, update the contract and shared TypeScript schemas together, then implement and verify these routes.
-
-### Proposed API
-
-All five additions require a Clerk session token in `Authorization: Bearer <token>`. Requests use strict JSON objects. `gymCode` is trimmed, must be nonempty when supplied, and is case-sensitive. IDs and version strings are opaque. Responses use the existing success and error envelopes. The server derives the acting user from Clerk and resolves gym membership targets from codes.
-
-| Method and path | Request body | HTTP 200 response |
-| --- | --- | --- |
-| `POST /api/gyms/resolve` | `{ gymCode: string }` | `{ data: { gymId: string } }` |
-| `POST /api/gyms/join` | `{ gymCode: string, switchFromGymId?: string }` | `{ data: State }` |
-| `POST /api/gym-visits/check-in` | `{ checkInVersion: string, gymCode?: string }` | `{ data: State }` |
-| `POST /api/gym-visits/checkout` | `{ visitId: string }` | `{ data: State }` |
-| `POST /api/gym-visits/extend` | `{ visitId: string, visitVersion: string }` | `{ data: State }` |
-
-`GET /api/state` and `POST /api/onboarding` keep their existing methods and bodies. Their `State` responses, and the new mutations that return `State`, add these required fields:
-
-```ts
-type GymVisit = {
-  id: string;
-  gymId: string;
-  checkedInAt: string;
-  expiresAt: string;
-  version: string;
-};
-
-type GymStateFields = {
-  gymVisit: GymVisit | null;
-  gymCheckInVersion: string | null;
-};
-```
-
-- `gymVisit` is the current active visit. It is null at and after expiry, after checkout, after switching gyms and before onboarding. `gymCheckInVersion` is an opaque, server-generated precondition available only to onboarded members without an active visit. Send its value as `checkInVersion`. It stays stable across reads and is rotated on check-in and membership changes so a delayed request cannot create a second visit or check in to a changed membership.
-- Resolve is read-only and is available before onboarding. Returning users join through `/api/gyms/join`. Joining the current gym returns current state and preserves any active visit. A switch requires the current `profile.gymId` as `switchFromGymId`, sent only after the user confirms. The server compares it with the saved membership and applies the change and visit invalidation atomically. If the saved membership differs from the supplied gym ID at the time of the write, the switch requires fresh confirmation. Onboarding continues to accept an optional `gymCode` and preserves an existing profile on repeat submissions.
-- Check-in is explicit and requires gym membership. When `gymCode` is supplied, its resolved gym must match that membership. Without a code, check-in uses the saved membership. Repeated check-in for the current gym returns the existing active visit with its original expiry. If that visit has since ended, retrying with a consumed version returns a conflict. The server sets `checkedInAt` and `expiresAt` in UTC. The proposed `GYM_VISIT_DURATION_MINUTES` setting defaults to 90 minutes. Expiry is evaluated on request, and the store keeps at most the current visit per user.
-- Checkout for the active `visitId` ends it. Repeated checkout, checkout of an expired visit and checkout of an older visit return current state without altering a newer visit. Extend requires the current active visit ID and version. It adds 30 minutes to the stored expiry and changes the visit version so replaying the same request cannot add another 30 minutes. An expired or replaced visit cannot be extended. Mutations use the caller's persisted profile and visit. Client timestamps are rejected.
-- A Clerk session authenticates the caller. A gym membership persists until explicitly switched. A gym visit is temporary, self-reported presence. QR scanning, resolution, membership and visits leave workout activity idle and confer no matchmaking consent. When active workout sessions are implemented, reject conflicting gym membership changes while one is active.
-
-Failures use `{ error: { code: string, message: string } }`. Existing auth, configuration and server error behavior carries over.
-
-| Status and code | When to expect it |
-| --- | --- |
-| `400 INVALID_INPUT` | Malformed JSON, missing required fields, unknown fields or wrong types. |
-| `400 INVALID_GYM_CODE` | A supplied code does not resolve. Saved membership and visits are preserved. |
-| `401 UNAUTHORIZED` | Missing, invalid, expired or pending Clerk session. |
-| `409 ONBOARDING_REQUIRED` | A gym join or visit mutation requires a completed profile. |
-| `409 GYM_SWITCH_CONFIRMATION_REQUIRED` | Switching needs confirmation bound to the current membership. Refresh state before prompting again. |
-| `409 GYM_MEMBERSHIP_REQUIRED` | Check-in requires membership in the requested gym, or any gym when no code is supplied. |
-| `409 STALE_GYM_VISIT` | The check-in version was consumed or changed, or extension no longer targets the active visit and version. Refresh state. |
-| `503 SERVICE_UNAVAILABLE` | Required server configuration is unavailable, or onboarding could not load the Clerk profile. |
-| `500 INTERNAL_ERROR` | Unexpected Worker error. |
-
-### QR and visit UI
-
-1. Scanning opens `/join/:gymCode`. Preserve the encoded path through Clerk's Google sign-in using an internal return path. After Clerk finishes loading and supplies a token, load state and resolve the code. Show a loading state while these requests are pending. A bad code offers a way home or onboarding without a gym and leaves existing data intact.
-2. For a new user, carry the code into onboarding and submit it as `gymCode` if they choose to join. For a returning user without a gym, show **Join gym**, then call join after confirmation. For a user in another gym, show **Switch gym**, explain that switching ends the old visit, then send `switchFromGymId` after confirmation. Cancel leaves both membership and the visit intact.
-3. For a user who already belongs to the resolved gym, route to home with a check-in prompt if they have no active visit. After a new join or switch, use the returned state for the same decision. Make check-in a separate confirmation. An active visit shows its expiry and checkout and extension actions. Rescanning leaves the active visit's expiry intact.
-4. Restore the UI from `GET /api/state` after reload or auth return, and use the state returned by each successful mutation. Use `serverTime` and `expiresAt` for the countdown. At expiry, mark the visit inactive and refresh state before enabling check-in again. While an action is pending, disable duplicate submits. On stale state, refresh and ask for a fresh confirmation if the action still applies. After a network failure, fetch state or retry using the original preconditions. On `401`, restart sign-in and preserve the QR path.
-
-### Development testing after implementation
-
-- Proposed local codes are `SHOWUP-DEV-A` and `SHOWUP-DEV-B`, configured as `PILOT_GYM_CODE` and `SECOND_GYM_CODE` in `apps/server/.dev.vars`. They are example values for local Worker testing. The existing pilot gym keeps its ID. Each configured code must be unique. Use `/join/SHOWUP-DEV-A` and `/join/SHOWUP-DEV-B` with the Vite proxy and a configured Clerk Google test instance.
-- With a new Google test user, follow the QR through sign-in and onboarding, verify membership with `gymVisit: null`, then check in explicitly. Refresh and rescan to confirm the visit and expiry stay the same. Extend, check out, and sign out and back in to verify membership persists. With a returning user who skipped the gym, join directly and verify their ShowUp profile ID stays the same. Try an unknown code, cancel a switch, then confirm a switch and verify old presence is cleared. Use a shorter local `GYM_VISIT_DURATION_MINUTES` value to exercise expiry.
-- Backend acceptance also covers unauthenticated calls, concurrent joins and check-ins, repeated checkout, replayed extension, delayed requests against a newer visit, onboarding regression and Worker restart persistence. The current tests cover M1 only. M1.2 and the live Clerk QR flow still require verification after implementation.
+1. Configure `VITE_CLERK_PUBLISHABLE_KEY` in `apps/web/.env.local` for the same Clerk development instance as the Worker. Enable Google as the only sign-in and sign-up method. After Clerk loads, obtain a session token with `getToken()`, call `GET /api/state` and send a current Bearer token with every private API request. Use relative `/api` URLs through the existing Vite proxy. On `401`, reacquire a token or sign in and restore the user's internal return path. [Clerk authenticated requests](https://clerk.com/docs/guides/development/making-requests)
+2. **QR and visits.** Open `/join/:gymCode`, preserve that internal path through sign-in, then resolve the code. New members can pass it to onboarding. Returning users confirm joining or switching independently. Send the current `profile.gymId` as `switchFromGymId` after confirming a switch. An unknown code allows return to the normal flow. Check-in is another explicit action with `gymCheckInVersion`. If a visit already exists, show its expiry, checkout and extension. Use `serverTime` and `gymVisit.expiresAt` for the countdown. Refresh on expiry, stale versions or uncertain network outcomes.
+3. **Search.** Send the selected duration, remote preference and `queueJoinVersion` as `joinVersion` to `POST /api/queue`. Poll state about every two seconds while searching, matched or active. Renew every 20 seconds while explicitly searching, using `activity.searchId`. Cancel uses the same ID. Stop renewal as soon as search is cancelled or replaced by a match. On a version conflict, refresh and preserve the user's current intent.
+4. **Match and workout.** Display the modes in `match.availableModes`, both acceptance states and the remaining time to `acceptBy`. Call accept, decline or end with the match ID. The second matching acceptance starts the server timer. Render `scheduledEndAt` using the server clock. A stale response can refer to a different activity, so render the returned state by ID.
+5. **Audio.** After active audio state and an explicit tap, request `POST /api/sessions/:id/audio-token` and connect to the returned `url` with the token. Start with the microphone muted and require a separate unmute action. Handle mobile autoplay when enabling playback and reconnect only while the same audio session remains active. The token lasts up to 60 seconds for joining. On `503`, a bounded retry while still active can handle room provisioning. On `409`, refresh state before attempting another join. On leave, stop tracks and disconnect locally, then send the end mutation. On a terminal state, disconnect and discard credentials. Never persist or log the Clerk or LiveKit token.
+6. **Run It Back and plans.** Use `lastSession` and `feedbackUntil` to present the private choice after a started workout ends. Both responses produce the same acknowledgment. Refresh `GET /api/buddies` to discover a mutual connection. Send future invitation times in UTC and display them locally. A confirmed plan becomes a pending match only after an explicit start near the plan time, then both participants accept again. A cancelled plan or removed buddy releases its linked pending match. Active workouts use the normal end control.
+7. **Safety.** Provide block and report actions for the companion. Report with the relevant session ID when available. Block ends the pair's current workout and prevents future matching. Keep reports and individual feedback choices out of UI logs and analytics.
 
 ## Worker configuration
 
-Copy [the example](../apps/server/.dev.vars.example) to `apps/server/.dev.vars` and fill in the values for the development instance. Run `pnpm dev:server` from the repository root. For a deployed Worker, set the secret key and any pilot gym code as Worker secrets and configure the other values as Worker environment variables. [Worker environment variables and secrets](https://developers.cloudflare.com/workers/local-development/environment-variables/)
+Copy [`.dev.vars.example`](../apps/server/.dev.vars.example) to the server workspace's ignored `.dev.vars`. Run `pnpm dev:server`. Keep service secrets server-side. Set the approved local frontend origin exactly, including the port. [Worker environment variables and secrets](https://developers.cloudflare.com/workers/local-development/environment-variables/)
 
-| Variable | Value |
+| Setting | Purpose |
 | --- | --- |
-| `CLERK_SECRET_KEY` | Server-side key from Clerk Dashboard. |
-| `CLERK_PUBLISHABLE_KEY` | Publishable key for the same instance as the secret and the frontend. |
-| `CLERK_ISSUER` | Exact Clerk Frontend API URL for the instance, such as `https://your-site.clerk.accounts.dev`, without a trailing slash. |
-| `CLERK_AUTHORIZED_PARTIES` | Comma-separated browser origins with scheme and port where applicable. Only tokens issued for one of these origins are accepted. |
-| `PILOT_GYM_CODE` | Optional server-side code for one pilot gym. Leaving it empty disables this code. Changing it takes effect when the Durable Object starts with the new configuration. Existing memberships retain their gym ID. |
+| `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_ISSUER` | Use one configured Clerk development instance. Set the issuer to its exact Frontend API URL without a trailing slash. |
+| `CLERK_AUTHORIZED_PARTIES` | Comma-separated browser origins. The Vite proxy setup uses `http://127.0.0.1:5173`. |
+| `PILOT_GYM_CODE`, `SECOND_GYM_CODE` | Two distinct optional gym codes. Local examples are `SHOWUP-DEV-A` and `SHOWUP-DEV-B`. Configure the codes before opening their QR URLs. |
+| `GYM_VISIT_DURATION_MINUTES` | Defaults to 90. Extension adds 30 minutes. |
+| `SEARCH_LEASE_SECONDS`, `MATCH_ACCEPT_SECONDS` | Default to 60 and 30. The client should use the returned deadlines. |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Use one LiveKit Cloud sandbox. Disable **Automatically create rooms on participant join** in that project. The Worker explicitly creates each unique room before issuing credentials and deletes it on termination. [LiveKit room creation and deletion](https://docs.livekit.io/intro/basics/rooms-participants-tracks/rooms/) |
 
-## API contract
+The Worker denies new tokens at the server deadline or terminal transition. SQLite stores cleanup with the finished session, and a Durable Object alarm retries temporary failures. Revocation or deletion can be delayed by outages or alarm scheduling. Use explicit leave and the deadline for media disconnect handling. Browser polling does not establish media presence. [Durable Object alarms](https://developers.cloudflare.com/durable-objects/api/alarms/) · [LiveKit token revocation](https://docs.livekit.io/frontends/reference/tokens-grants/#token-revocation)
 
-| Method and path | Request | HTTP 200 response |
-| --- | --- | --- |
-| `GET /api/health` | Public, no body | `{ "data": { "ok": true } }` |
-| `GET /api/state` | Bearer token, no body | `{ data: State }` |
-| `POST /api/onboarding` | Bearer token, JSON body `OnboardingInput` | `{ data: State }` |
+For the local pilot, authorized operators with filesystem access can review the `reports` table through a restricted, read-only SQLite inspection of the isolated Wrangler persistence directory. Review only the relevant records and keep report text, internal IDs and exports private. There is no user-facing report retrieval endpoint or operator dashboard.
 
-```ts
-type OnboardingInput = {
-  language: string;
-  isAdult: true;
-  gymCode?: string;
-};
+## Live acceptance
 
-type Profile = {
-  id: string;
-  displayName: string;
-  imageUrl: string | null;
-  language: string;
-  gymId: string | null;
-};
-
-type State = {
-  serverTime: string;
-} & (
-  | { onboardingRequired: true; profile: null; activity: { status: "idle" } }
-  | { onboardingRequired: false; profile: Profile; activity: Activity }
-);
-```
-
-- The onboarding body accepts only the listed fields. `language` and `gymCode` are trimmed and must be nonempty when supplied. Gym codes are matched exactly after trimming. `serverTime` is an ISO 8601 UTC timestamp ending in `Z`.
-- `id` is the opaque ShowUp user ID. The Worker takes the display name and image from Clerk. A missing name uses `ShowUp member`, and a missing profile photo uses `null`. Omitting the gym code stores `gymId: null`.
-- `Activity` retains the [existing draft union](CONTRACT.md#request-and-response-types). In Milestone 1, every successful response has `activity: { status: "idle" }`.
-- For a first-time user, `GET /api/state` returns `onboardingRequired: true` until `POST /api/onboarding` succeeds. Successful onboarding returns `onboardingRequired: false` with the saved profile. Returning users get the same state from `GET /api/state` and skip onboarding. A repeat submission with a valid body returns the saved profile and preserves the original choices.
-- Failures use `{ error: { code: string, message: string } }`. `401 UNAUTHORIZED` covers missing, malformed, invalid or expired credentials, invalid issuer or authorized party, and a Clerk session pending completion. `400 INVALID_INPUT` covers malformed JSON and invalid fields. A new user who supplies an unknown gym code gets `400 INVALID_GYM_CODE` and can retry with a valid code or omit it. Missing Worker auth configuration or a failed Clerk profile lookup returns `503 SERVICE_UNAVAILABLE`. Unexpected Worker errors return `500 INTERNAL_ERROR`.
-- Responses omit Clerk user and session identifiers, authentication tokens, email addresses, adult confirmation and gym codes.
-
-## Implementation and verification
-
-The reusable Hono middleware uses `@clerk/backend@3.36.0` to verify the Clerk session JWT signature, expiration, issuer and authorized party. The SQLite-backed Durable Object initializes the users and gyms tables and creates profiles atomically. A Clerk user ID maps to one opaque ShowUp ID.
-
-- `pnpm -r run test` passed all 18 checks on local `workerd` via Wrangler. The suite uses the actual Clerk backend SDK and signed fixture tokens with mocked Clerk JWKS and user responses. It verifies auth failures, profile privacy, onboarding and retries, invalid gym codes, concurrent submissions and persistence across a Worker restart.
-- The live Clerk smoke test needs a configured development instance and a Google sign-in from an authorized browser origin. After signing in as a new test user, confirm that state requires onboarding. Submit onboarding and verify the name, photo and saved preferences. Sign out and return with Google, then confirm that state returns the same ShowUp ID and skips onboarding. Confirm an expired token gets HTTP 401. Signed JWTs are checked locally with Clerk keys and remain subject to their expiry after session revocation. [Clerk session security](https://clerk.com/articles/how-to-secure-monitor-and-revoke-user-sessions-with-clerk)
-- The separate LiveKit probe bundled and ran `livekit-server-sdk@2.20.2` on local `workerd` with Wrangler `4.171.1` and compatibility date `2026-12-10`, without `nodejs_compat`. It signed and verified a 60-second fixture token scoped to one room with microphone-only publishing. LiveKit Cloud and WebRTC remain unverified. [LiveKit SDK reference](https://docs.livekit.io/reference/server-sdk-js/classes/AccessToken.html)
+- Sign in as two distinct Google test users, check in to the same configured gym, match, accept audio and explicitly connect on two phones. Verify that both start muted, then verify two-way audio, mute, leave, block and deadline disconnect. Finish a session, choose Run It Back on both devices and confirm a future workout.
+- In the configured LiveKit Cloud project, try previously issued tokens after leave, block and deadline. Test a token for a participant who never joined and both original and refreshed credentials from connected clients. Verify that the deleted room cannot be recreated with any of those tokens. Use a valid control-room token to distinguish access rejection from network failure.
+- The live Google flow, two-phone demo and safety checks for public stranger use remain blocked on the configured frontend, a Clerk development instance, a LiveKit Cloud sandbox and two clients. Local tests use fixture credentials and provider mocks.
 
 ## Milestone 1.1 Hono and agent tooling
 
-The Worker was upgraded from Hono `4.13.24` to stable `5.0.0`. The existing ESM package, TypeScript bundler resolution and Node `24.15.0` meet the v5 requirements. The Worker uses Hono's core and factory exports. The dependency change required zero application source or Wrangler configuration edits. Release `5.0.1` was inside the pnpm minimum release age window during verification. [Hono v5 release](https://github.com/honojs/hono/releases/tag/v5.0.0) · [Migration guide](https://hono.dev/docs/guides/migrating-to-v5)
-
-`@hono/cli@1.0.0` is pinned as a server dev dependency. Its internal dependency resolves to Hono `4.13.24`, and the Worker resolves to `5.0.0`. The official Hono skill is installed at repository level for Codex. The server's agent guide was generated with `pnpm exec hono agent-init --no-install` after installing the pinned CLI and adapted for this Worker. [Server agent guide](../apps/server/AGENTS.md) · [Installed Hono skill](../.agents/skills/hono/SKILL.md) · [Official Hono Skills](https://github.com/honojs/skills)
-
-Run the CLI from `apps/server`.
+The Worker retains Hono `5.0.0`, Hono CLI `1.0.0` and Wrangler `4.171.1`. LiveKit is pinned to `livekit-server-sdk@2.20.2`. The [official Hono skill](../.agents/skills/hono/SKILL.md) and [server guide](../apps/server/AGENTS.md) apply. Run these from `apps/server` with credential-free fixtures. Request execution uses `workerd` for the Durable Object import. [Hono CLI guide](https://hono.dev/docs/agents/cli)
 
 ```sh
-pnpm exec hono --help
 pnpm exec hono routes
-pnpm exec hono request /api/health --runtime workerd
-pnpm exec hono batch --runtime workerd - <<'JSONL'
+pnpm exec hono snapshot --status-only --runtime workerd
+pnpm exec hono batch --runtime workerd --compact - <<'JSONL'
 {"path":"/api/health","expect":{"status":200,"body":{"data":{"ok":true}}}}
 {"path":"/api/state","expect":{"status":401,"body":{"error":{"code":"UNAUTHORIZED"}}}}
-{"method":"POST","path":"/api/onboarding","body":{"language":"en","isAdult":true},"expect":{"status":401,"body":{"error":{"code":"UNAUTHORIZED"}}}}
-{"method":"POST","path":"/api/guest","expect":{"status":404,"body":{"error":{"code":"NOT_FOUND"}}}}
+{"method":"POST","path":"/api/queue","expect":{"status":401}}
+{"method":"POST","path":"/api/sessions/fixture/audio-token","expect":{"status":401}}
 JSONL
 ```
 
-`routes` discovers the three current API routes. The health request returned 200, and the batch passed all four expectations. For a quick status capture, `pnpm exec hono snapshot --status-only --runtime workerd` prints JSONL. It leaves POST expectations for the caller to supply. All four snapshot lines passed replay after adding the onboarding 401 expectation. Use credential-free CLI checks and keep real user data and credentials out of snapshots. Node-mode request and snapshot commands on this Worker fail to resolve `cloudflare:workers`. [Hono CLI guide](https://hono.dev/docs/agents/cli)
-
-The 18 backend tests, workspace type checks and builds passed on both Hono versions. The upgraded configuration also passed the frozen-lockfile install and Wrangler type declaration check. Continue using `pnpm --filter @showup/server test` from the root for Clerk authentication, onboarding and SQLite persistence on `workerd`. Those tests use signed fixtures and mocked upstream Clerk responses. Live Google sign-in still needs the configured Clerk development instance.
+See [HANDOFF.md](HANDOFF.md#verification) for the integrated check results and the [authenticated Worker scenario](../apps/server/test/m2.test.mjs) for test setup.

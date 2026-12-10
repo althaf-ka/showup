@@ -45,11 +45,31 @@ export const profileSchema = companionSchema.extend({
 });
 export type Profile = z.infer<typeof profileSchema>;
 
+export const gymResolveInputSchema = z.strictObject({ gymCode: nonEmptyText });
+export const gymJoinInputSchema = gymResolveInputSchema.extend({ switchFromGymId: id.optional() });
+export const gymCheckInInputSchema = z.strictObject({
+  checkInVersion: id,
+  gymCode: nonEmptyText.optional(),
+});
+export const gymCheckoutInputSchema = z.strictObject({ visitId: id });
+export const gymExtendInputSchema = gymCheckoutInputSchema.extend({ visitVersion: id });
+export const gymVisitSchema = z.object({
+  id,
+  gymId: id,
+  checkedInAt: utcTimestamp,
+  expiresAt: utcTimestamp,
+  version: id,
+});
+export type GymVisit = z.infer<typeof gymVisitSchema>;
+
 export const queueInputSchema = z.strictObject({
   durationMinutes,
   allowRemote: z.boolean(),
 });
 export type QueueInput = z.infer<typeof queueInputSchema>;
+export const queueJoinInputSchema = queueInputSchema.extend({ joinVersion: id });
+export type QueueJoinInput = z.infer<typeof queueJoinInputSchema>;
+export const searchInputSchema = z.strictObject({ searchId: id });
 
 export const matchSchema = z.object({
   id,
@@ -57,6 +77,8 @@ export const matchSchema = z.object({
   durationMinutes,
   sameGym: z.boolean(),
   matchedAt: utcTimestamp,
+  acceptBy: utcTimestamp,
+  availableModes: z.array(sessionMode),
   yourAcceptedMode: sessionMode.nullable(),
   companionAcceptedMode: sessionMode.nullable(),
 });
@@ -71,21 +93,28 @@ export type Session = z.infer<typeof sessionSchema>;
 
 const idleActivitySchema = z.object({ status: z.literal("idle") });
 
+export const endedActivitySchema = z.object({
+  status: z.literal("ended"),
+  match: matchSchema,
+  startedAt: utcTimestamp.nullable(),
+  endedAt: utcTimestamp,
+  reason: z.enum(["completed", "declined", "expired", "left", "failed"]),
+  feedbackUntil: utcTimestamp.nullable(),
+});
+export type EndedActivity = z.infer<typeof endedActivitySchema>;
+
 export const activitySchema = z.discriminatedUnion("status", [
   idleActivitySchema,
   z.object({
     status: z.literal("searching"),
     queue: queueInputSchema,
     queuedAt: utcTimestamp,
+    searchId: id,
+    expiresAt: utcTimestamp,
   }),
   z.object({ status: z.literal("matched"), match: matchSchema }),
   z.object({ status: z.literal("active"), session: sessionSchema }),
-  z.object({
-    status: z.literal("ended"),
-    match: matchSchema,
-    startedAt: utcTimestamp.nullable(),
-    endedAt: utcTimestamp,
-  }),
+  endedActivitySchema,
 ]);
 export type Activity = z.infer<typeof activitySchema>;
 
@@ -95,12 +124,20 @@ export const stateSchema = z.discriminatedUnion("onboardingRequired", [
     profile: z.null(),
     activity: idleActivitySchema,
     serverTime: utcTimestamp,
+    gymVisit: z.null(),
+    gymCheckInVersion: z.null(),
+    queueJoinVersion: z.null(),
+    lastSession: z.null(),
   }),
   z.object({
     onboardingRequired: z.literal(false),
     profile: profileSchema,
     activity: activitySchema,
     serverTime: utcTimestamp,
+    gymVisit: gymVisitSchema.nullable(),
+    gymCheckInVersion: id.nullable(),
+    queueJoinVersion: id.nullable(),
+    lastSession: endedActivitySchema.nullable(),
   }),
 ]);
 export type State = z.infer<typeof stateSchema>;
@@ -137,7 +174,7 @@ export type InviteInput = z.infer<typeof inviteInputSchema>;
 export const invitationSchema = inviteInputSchema.extend({
   id,
   proposedBy: id,
-  status: z.enum(["pending", "accepted", "declined"]),
+  status: z.enum(["pending", "accepted", "declined", "cancelled"]),
   createdAt: utcTimestamp,
 });
 export type Invitation = z.infer<typeof invitationSchema>;
@@ -153,6 +190,6 @@ export type BlockInput = z.infer<typeof blockInputSchema>;
 export const reportInputSchema = z.strictObject({
   userId: id,
   sessionId: id.optional(),
-  reason: nonEmptyText,
+  reason: nonEmptyText.max(500),
 });
 export type ReportInput = z.infer<typeof reportInputSchema>;

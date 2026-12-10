@@ -1,13 +1,18 @@
 import { createClerkClient, type ClerkClient } from "@clerk/backend";
 import { createMiddleware } from "hono/factory";
 import { apiError } from "./error";
+import type { LiveKitEnv } from "./livekit";
 
-export type ServerBindings = Env & {
+export type ServerBindings = Env & LiveKitEnv & {
   CLERK_SECRET_KEY?: string;
   CLERK_PUBLISHABLE_KEY?: string;
   CLERK_ISSUER?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
   PILOT_GYM_CODE?: string;
+  SECOND_GYM_CODE?: string;
+  GYM_VISIT_DURATION_MINUTES?: string;
+  SEARCH_LEASE_SECONDS?: string;
+  MATCH_ACCEPT_SECONDS?: string;
 };
 
 export type SessionEnv = {
