@@ -1,6 +1,6 @@
 # ShowUp handoff
 
-The local frontend and Worker implement the approved matching fallback. Choose other languages before starting a search. The Worker includes them after 20 seconds, can pair different durations at the shorter length and returns the shared language and duration for both users to review before accepting. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
+The Cloudflare demo implements the approved matching fallback. Choose other languages before starting a search. The Worker includes them after 20 seconds, can pair different durations at the shorter length and returns the shared language and duration for both users to review before accepting. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
 ## Running locally
 
@@ -29,6 +29,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 ## Next action
 
-The web app and API share the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). The deployed version `5cd16203-3213-40ce-9e33-6c1df7daaf6d` predates the matching fallback. The home page, built JavaScript, QR deep link, API health, signed-out state and API 404 passed remote HTTP checks on that version. The Clerk key pair was verified against the configured development instance.
+`pnpm deploy:demo` published commit `c6329e7` as version `190576bf-ba06-48bf-a1b9-a25182acddc1` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). Remote checks passed for the home page, QR deep link, the exact built JavaScript containing the new language control, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo.
 
-After deploying the fallback, run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones. Include a pair with different preferred languages and durations. On one phone, select the other user's preferred language under **Other languages I can speak**. Verify that the pair matches after the fallback delay and that both phones show the same language and shorter duration.
+The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Include a pair with different preferred languages and durations. On one phone, select the other user's preferred language under **Other languages I can speak**. Verify that the pair matches after the fallback delay and that both phones show the same language and shorter duration.
