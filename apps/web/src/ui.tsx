@@ -1,7 +1,7 @@
 import { Check, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import type { Match, QueueInput } from "@showup/shared";
+import type { QueueInput } from "@showup/shared";
 const durations = [10, 15, 20] as const;
 type Duration = QueueInput["durationMinutes"];
 
@@ -64,11 +64,24 @@ export function DurationPicker({ value, onChange }: { value: Duration; onChange:
   );
 }
 
-export function Identity({ person, local, status }: { person: Pick<Match["companion"], "displayName">; local?: boolean; status?: string }) {
+type AvatarPerson = { displayName: string; imageUrl?: string | null };
+
+export function Avatar({ person, className = "", label }: { person: AvatarPerson; className?: string; label?: string }) {
+  const { imageUrl } = person;
+  const [failedUrl, setFailedUrl] = useState<string>();
   const initials = person.displayName.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("");
   return (
+    <div className={`avatar ${className}`} role={label ? "img" : undefined} aria-label={label} aria-hidden={!label || undefined}>
+      {imageUrl && imageUrl !== failedUrl ? <img key={imageUrl} src={imageUrl} alt="" referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(imageUrl)} /> : initials}
+    </div>
+  );
+}
+
+export function Identity({ person, local, status }: { person: AvatarPerson; local?: boolean; status?: string }) {
+  return (
     <div className="identity">
-      <div className={status === "Speaking" ? "initials speaking" : "initials"} aria-hidden="true">{initials}</div>
+      <Avatar person={person} className={status === "Speaking" ? "speaking" : undefined} />
       <p className="identity-name">{person.displayName}</p>
       {local && <span className="you-label">You</span>}
       {status && <span className="audio-status">{status}</span>}
