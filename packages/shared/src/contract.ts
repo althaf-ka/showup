@@ -8,7 +8,7 @@ const durationMinutes = z.literal([10, 15, 20]);
 const sessionMode = z.enum(["audio", "in_person"]);
 
 export const workoutLanguages = ["English", "Hindi", "Malayalam", "Spanish", "French"] as const;
-export const languageFallbackDelayMs = 20_000;
+export const languageFallbackDelayMs = 5_000;
 
 const languageNames = new Map([
   ["en", "English"], ["hi", "Hindi"], ["ml", "Malayalam"], ["es", "Spanish"], ["fr", "French"],

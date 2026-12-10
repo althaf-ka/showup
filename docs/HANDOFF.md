@@ -31,4 +31,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 `pnpm deploy:demo` published commit `4442db0` as version `b1781cb7-6f78-4b81-b233-901ba4f5c69c` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). Remote checks passed for the home page, QR deep link, the exact JavaScript bundle with automatic search widening, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo. Separate buddy and invitation changes were outside this release.
 
+The next release shortens the language preference wait to five seconds and renews the search when that wait ends. `pnpm typecheck`, all 56 tests in `pnpm -r run test`, and `pnpm deploy:demo --dry-run` passed with the timing change isolated from other work. The five-second timing has yet to be deployed.
+
 The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Search from two accounts with different preferred languages and durations and enable remote matches on both if they do not share an active gym visit. Verify automatic pairing after the wait, the shorter duration on both phones, and the other person's preferred language before acceptance.

@@ -66,7 +66,10 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
   const [stopRequested, setStopRequested] = useState(false);
   const [cancelling, setCancelling] = useState<"cancel" | "solo">();
   const searchId = activity.searchId;
-  const [firstRenewalDelay] = useState(() => Math.min(20_000, Math.max(0, Date.parse(activity.expiresAt) - clock.serverTime - 5000)));
+  const [{ firstRenewalDelay, languageRenewalDelay }] = useState(() => ({
+    firstRenewalDelay: Math.min(20_000, Math.max(0, Date.parse(activity.expiresAt) - clock.serverTime - 5000)),
+    languageRenewalDelay: Math.max(0, Date.parse(activity.queuedAt) + languageFallbackDelayMs - clock.serverTime),
+  }));
 
   useEffect(() => {
     let active = true;
@@ -83,17 +86,20 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       void renew();
       interval = window.setInterval(() => void renew(), 20_000);
     }, firstRenewalDelay);
+    const languageRenewal = languageRenewalDelay === firstRenewalDelay ? undefined
+      : window.setTimeout(() => void renew(), languageRenewalDelay);
     const foreground = () => { if (!document.hidden) void renew(); };
     document.addEventListener("visibilitychange", foreground);
     window.addEventListener("online", foreground);
     return () => {
       active = false;
       window.clearTimeout(first);
+      window.clearTimeout(languageRenewal);
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", foreground);
     };
-  }, [stopRequested, change, client, firstRenewalDelay, refresh, searchId]);
+  }, [stopRequested, change, client, firstRenewalDelay, languageRenewalDelay, refresh, searchId]);
 
   const now = useServerNow(clock);
   const expired = now >= Date.parse(activity.expiresAt);

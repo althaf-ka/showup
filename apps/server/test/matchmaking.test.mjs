@@ -56,8 +56,8 @@ test("widens language only after each user who needs their fallback has waited",
   assert.equal(chooseMatch(caller, [hindi, preferred], now)?.candidate, preferred);
 });
 
-test("automatically pairs different preferences after both waits and still prefers the same language", () => {
-  const caller = member("caller", { queuedAt: now - languageFallbackDelayMs });
+test("automatically pairs different preferences after both wait five seconds and still prefers the same language", () => {
+  const caller = member("caller", { queuedAt: now - 5000 });
   const hindi = member("hindi", { language: "hi", durationMinutes: 10, queuedAt: caller.queuedAt - 1 });
   const preferred = member("preferred", { gymId: "gym-b" });
 
