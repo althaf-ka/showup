@@ -4,6 +4,14 @@ The M2 backend implements the jointly approved core MVP. It includes the M1.2 gy
 
 The starting checkout was clean and `859f4a9` matched the local `origin/main` ref. Health, Clerk state and onboarding were live in the baseline. Gym visits and the rest of the workout API were drafts. All 18 baseline tests passed. The repository did not contain `docs/prompts/backend-m2.md`. Wave 0 used the supplied `showup-backend-m2.md` attachment.
 
+## Frontend mock preview
+
+Run `pnpm dev:web` to open the labeled mock workout journey. The preview uses local mock state and keeps the Vite API proxy available for frontend integration.
+
+- Preview QR entry at `http://127.0.0.1:5173/join/SHOWUP-DEV-A` and gym switching at `/join/SHOWUP-DEV-B`. The sample account preserves membership and visits within the browser tab across reloads.
+- Add `?scenario=mode-mismatch`, `?scenario=mic-denied`, `?scenario=audio-disconnect`, `?scenario=state-disconnect`, `?scenario=speaking`, `?scenario=peer-leave`, or `?scenario=scheduled-end` to the welcome or sample QR URL. Mode mismatch requires a sample gym. Scheduled end uses an eight-second timer.
+- The frontend branch recorded Chromium checks for phone and desktop layouts, keyboard controls, QR entry, gym switching and the visit flow. See the [design notes](../DESIGN.md) and [welcome artwork](../apps/web/src/assets/golden-gym-motion.png).
+
 ## Verification
 
 | Command | Integrated result |
