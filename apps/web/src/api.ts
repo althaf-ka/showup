@@ -4,15 +4,34 @@ import {
   gymJoinInputSchema, gymResolveInputSchema, gymVisitSchema, invitationSchema, inviteInputSchema, onboardingInputSchema,
   queueJoinInputSchema, reportInputSchema, respondToInviteInputSchema, searchInputSchema, stateSchema,
 } from "@showup/shared";
+import type { State } from "@showup/shared";
 
 type GetToken = (options?: { skipCache?: boolean }) => Promise<string | null>;
 type Codec<T> = { safeParse: (value: unknown) => { success: true; data: T } | { success: false } };
 type Method = "GET" | "POST" | "DELETE";
 type RequestOptions = { method?: Method; body?: object; signal?: AbortSignal };
 
+// The Worker always sends availability. Older Worker versions omit it.
+const profileStateCodec: Codec<State> = {
+  safeParse(value) {
+    if (value && typeof value === "object" && "onboardingRequired" in value && !("buddyAvailability" in value)) {
+      return stateSchema.safeParse({
+        ...value,
+        buddyAvailability: value.onboardingRequired === true ? null : { available: false, until: null },
+      });
+    }
+    return stateSchema.safeParse(value);
+  },
+};
+
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -73,6 +92,16 @@ export function createShowUpClient(getToken: GetToken, onUnauthorized: () => voi
     return result.data;
   }
 
+  async function state(signal?: AbortSignal): Promise<State> {
+    try {
+      return await request("/state", profileStateCodec, { signal });
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof ApiError) ||
+        (error.code !== "INVALID_RESPONSE" && ![502, 503, 504].includes(error.status))) throw error;
+      return request("/state", profileStateCodec, { signal });
+    }
+  }
+
   function post<T, Input extends object>(path: string, schema: Codec<T>, input: { parse: (value: unknown) => Input }) {
     return (body: Input, signal?: AbortSignal) =>
       request(path, schema, { method: "POST", body: input.parse(body), signal });
@@ -81,20 +110,20 @@ export function createShowUpClient(getToken: GetToken, onUnauthorized: () => voi
   const sessionPath = (id: string, action: string) => `/sessions/${encodeURIComponent(id)}/${action}`;
   const invitePath = (id: string, action: string) => `/invites/${encodeURIComponent(id)}/${action}`;
   return {
-    state: (signal?: AbortSignal) => request("/state", stateSchema, { signal }),
-    onboard: post("/onboarding", stateSchema, onboardingInputSchema),
+    state,
+    onboard: post("/onboarding", profileStateCodec, onboardingInputSchema),
     resolveGym: post("/gyms/resolve", gymVisitSchema.pick({ gymId: true }), gymResolveInputSchema),
-    joinGym: post("/gyms/join", stateSchema, gymJoinInputSchema),
-    checkIn: post("/gym-visits/check-in", stateSchema, gymCheckInInputSchema),
-    checkout: post("/gym-visits/checkout", stateSchema, gymCheckoutInputSchema),
-    extendVisit: post("/gym-visits/extend", stateSchema, gymExtendInputSchema),
-    joinQueue: post("/queue", stateSchema, queueJoinInputSchema),
-    renew: post("/queue/renew", stateSchema, searchInputSchema),
-    cancel: post("/queue/cancel", stateSchema, searchInputSchema),
+    joinGym: post("/gyms/join", profileStateCodec, gymJoinInputSchema),
+    checkIn: post("/gym-visits/check-in", profileStateCodec, gymCheckInInputSchema),
+    checkout: post("/gym-visits/checkout", profileStateCodec, gymCheckoutInputSchema),
+    extendVisit: post("/gym-visits/extend", profileStateCodec, gymExtendInputSchema),
+    joinQueue: post("/queue", profileStateCodec, queueJoinInputSchema),
+    renew: post("/queue/renew", profileStateCodec, searchInputSchema),
+    cancel: post("/queue/cancel", profileStateCodec, searchInputSchema),
     accept: (id: string, input: ReturnType<typeof acceptSessionInputSchema.parse>) =>
-      post(sessionPath(id, "accept"), stateSchema, acceptSessionInputSchema)(input),
-    decline: (id: string) => request(sessionPath(id, "decline"), stateSchema, { method: "POST" }),
-    end: (id: string) => request(sessionPath(id, "end"), stateSchema, { method: "POST" }),
+      post(sessionPath(id, "accept"), profileStateCodec, acceptSessionInputSchema)(input),
+    decline: (id: string) => request(sessionPath(id, "decline"), profileStateCodec, { method: "POST" }),
+    end: (id: string) => request(sessionPath(id, "end"), profileStateCodec, { method: "POST" }),
     audioToken: (id: string, signal?: AbortSignal) =>
       request(sessionPath(id, "audio-token"), audioTokenSchema, { method: "POST", signal }),
     feedback: (id: string, input: ReturnType<typeof feedbackInputSchema.parse>) =>
@@ -106,7 +135,7 @@ export function createShowUpClient(getToken: GetToken, onUnauthorized: () => voi
     respond: (id: string, input: ReturnType<typeof respondToInviteInputSchema.parse>) =>
       post(invitePath(id, "respond"), invitationSchema, respondToInviteInputSchema)(input),
     cancelInvite: (id: string) => request(invitePath(id, "cancel"), invitationSchema, { method: "POST" }),
-    startInvite: (id: string) => request(invitePath(id, "start"), stateSchema, { method: "POST" }),
+    startInvite: (id: string) => request(invitePath(id, "start"), profileStateCodec, { method: "POST" }),
     block: post("/blocks", acknowledgedSchema, blockInputSchema),
     report: post("/reports", acknowledgedSchema, reportInputSchema),
   };

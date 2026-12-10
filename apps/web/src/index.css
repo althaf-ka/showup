@@ -338,8 +338,21 @@ svg { flex-shrink: 0; }
 .plan-list { list-style: none; }
 .plan { display: grid; gap: var(--space-2); padding-block: var(--space-4); border-top: 1px solid var(--color-outline); overflow-wrap: anywhere; }
 .plan p { font-size: 0.875rem; }
-.placeholder { display: grid; gap: var(--space-4); }
-.placeholder div { min-height: 3rem; background: var(--color-surface); border-radius: var(--radius-control); }
+.loading-screen {
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+.loading-spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid var(--color-outline);
+  border-block-start-color: var(--color-action);
+  border-radius: 50%;
+  animation: loading-spin 800ms linear infinite;
+}
+@keyframes loading-spin { to { transform: rotate(1turn); } }
 
 dialog {
   position: fixed;

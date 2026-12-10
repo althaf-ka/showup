@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test",
     "build": "vite build"
   },
   "dependencies": {

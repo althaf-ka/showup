@@ -88,7 +88,12 @@ export function useShowUpState(client: ShowUpClient) {
     return () => window.clearInterval(timer);
   }, [status, refresh]);
 
-  return { snapshot, error, busy, refresh, change };
+  function retryProfile() {
+    setError("");
+    return refresh();
+  }
+
+  return { snapshot, error, busy, refresh, retryProfile, change };
 }
 
 export type StateChange = ReturnType<typeof useShowUpState>["change"];

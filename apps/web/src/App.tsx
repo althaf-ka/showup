@@ -1,4 +1,4 @@
-import { ClerkFailed, HandleSSOCallback, SignOutButton, useAuth, useSignIn, useUser } from "@clerk/react";
+import { ClerkFailed, ClerkLoading, HandleSSOCallback, SignOutButton, useAuth, useSignIn, useUser } from "@clerk/react";
 import { ArrowRight, Clock3, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -69,12 +69,11 @@ export function MissingConfiguration() {
   );
 }
 
-function Loading() {
+function Loading({ label = "Loading your profile" }: { label?: string }) {
   return (
-    <main className="screen-body" aria-busy="true">
-      <h1 tabIndex={-1}>Loading your profile</h1>
-      <p role="status">Checking your account…</p>
-      <div className="placeholder" aria-hidden="true"><div /><div /><div /></div>
+    <main className="screen-body loading-screen">
+      <div className="loading-spinner" aria-hidden="true" />
+      <h1 tabIndex={-1} aria-live="polite">{label}</h1>
     </main>
   );
 }
@@ -164,7 +163,7 @@ function SignedIn({ client, path, sessionExpired }: {
   client: ShowUpClient; path: string; sessionExpired: boolean;
 }) {
   const { user } = useUser();
-  const { snapshot, error, busy, refresh, change } = useShowUpState(client);
+  const { snapshot, error, busy, refresh, retryProfile, change } = useShowUpState(client);
   const [link, setLink] = useState(() => gymLink(path));
   const [gym, setGym] = useState<ResolvedGym>();
   const [attempt, setAttempt] = useState(0);
@@ -266,7 +265,7 @@ function SignedIn({ client, path, sessionExpired }: {
     </main>}
     {screen === "state-error" && <main className="screen-body">
       <div className="screen-intro"><h1 tabIndex={-1}>Couldn’t load your profile</h1><ErrorText>{error}</ErrorText></div>
-      <Button tone="primary" onClick={() => void refresh()}>Try again</Button>
+      <Button tone="primary" onClick={() => void retryProfile()}>Try again</Button>
     </main>}
     {screen === "loading" && <Loading />}
     {screen === "gym-loading" && <main className="screen-body" aria-busy="true">
@@ -393,14 +392,28 @@ export function App() {
     setSignInIssue("Couldn’t start Google sign-in. Try again.");
   }
 
-  if (!finishing && isLoaded && isSignedIn) {
+  if (!isLoaded) {
+    return <div className="shell">
+      <header className="masthead"><Wordmark /></header>
+      <ClerkLoading><Loading label={finishing ? "Finishing Google sign-in" : "Checking your sign-in"} /></ClerkLoading>
+      <ClerkFailed>
+        <main className="screen-body">
+          <div className="screen-intro"><h1>Sign-in unavailable</h1>
+            <p>Couldn’t load Google sign-in. Check your connection and try again.</p></div>
+          <Button tone="primary" onClick={() => window.location.reload()}>Try again</Button>
+        </main>
+      </ClerkFailed>
+    </div>;
+  }
+
+  if (!finishing && isSignedIn) {
     return <Account key={sessionId} getToken={getToken} path={returnTo} />;
   }
 
   return <Welcome>
     {finishing ? <>
       <p className="support" role="status">Finishing Google sign-in…</p>
-      {isLoaded && <HandleSSOCallback
+      <HandleSSOCallback
         navigateToApp={({ session, decorateUrl }) => {
           if (session?.currentTask) {
             returnToWelcome("Your Google account needs another sign-in step. Try again or contact support.");
@@ -416,15 +429,11 @@ export function App() {
         }}
         navigateToSignIn={() => returnToWelcome("Google sign-in couldn’t finish. Try again.")}
         navigateToSignUp={() => returnToWelcome("Google sign-up couldn’t finish. Try again or contact support.")}
-      />}
+      />
       <Button tone="plain" onClick={() => returnToWelcome()}>Back to sign-in</Button>
-    </> : <Button tone="primary" busy={redirecting} disabled={!isLoaded} onClick={() => void continueWithGoogle()}>
+    </> : <Button tone="primary" busy={redirecting} onClick={() => void continueWithGoogle()}>
       {redirecting ? "Opening Google…" : "Continue with Google"} <Icon as={ArrowRight} />
     </Button>}
     {signInIssue && <ErrorText>{signInIssue}</ErrorText>}
-    <ClerkFailed>
-      <ErrorText>Couldn’t load Google sign-in. Check your connection and try again.</ErrorText>
-      <Button tone="plain" onClick={() => window.location.reload()}>Try again</Button>
-    </ClerkFailed>
   </Welcome>;
 }

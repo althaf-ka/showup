@@ -55,7 +55,7 @@ async function mockUpstream(request) {
     assert.equal(request.method, "GET");
     assert.ok(request.headers.get("Authorization") === `Bearer ${clerkSecret}`);
     if (url.pathname === "/v1/jwks") return Response.json({ keys: [jwk] });
-    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12]|buddy[12])$/);
+    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12]|buddy[123])$/);
     const id = url.pathname.split("/").at(-1);
     return Response.json({ object: "user", id, first_name: id.slice(5), has_image: false });
   }
@@ -634,4 +634,93 @@ test("buddies share availability, expire and accept immediate invites concurrent
 
   await state(post("buddy1", `${matchPath}/end`));
   await failure(post("buddy1", `invites/${immediate.id}/start`), 409, "CONFLICT");
+});
+
+test("multi-buddy concurrency, scheduled remote/in-person flows and disconnect cleanup", async () => {
+  const b3 = await onboard("buddy3");
+  const b2Now = await state(api("buddy2", "state"));
+  await Promise.all([
+    state(post("buddy2", "queue", { ...queueInput(b2Now.queueJoinVersion), allowRemote: true })),
+    state(post("buddy3", "queue", { ...queueInput(b3.queueJoinVersion), allowRemote: true })),
+  ]);
+  const pair23Match = (await state(api("buddy2", "state"))).activity.match;
+  await Promise.all([
+    state(post("buddy2", `sessions/${pair23Match.id}/accept`, { mode: "audio" })),
+    state(post("buddy3", `sessions/${pair23Match.id}/accept`, { mode: "audio" })),
+  ]);
+  await state(post("buddy2", `sessions/${pair23Match.id}/end`));
+  await Promise.all([
+    success(post("buddy2", `sessions/${pair23Match.id}/feedback`, { runItBack: true }), acknowledgedSchema),
+    success(post("buddy3", `sessions/${pair23Match.id}/feedback`, { runItBack: true }), acknowledgedSchema),
+  ]);
+
+  const b1Buddy = (await buddies("buddy1"))[0];
+  const b3Buddy = (await buddies("buddy3"))[0];
+  assert.ok(b1Buddy && b3Buddy);
+
+  await state(post("buddy2", "buddies/availability", { available: true }));
+  const [from1, from3] = await Promise.all([
+    success(post("buddy1", "invites", {
+      buddyId: b1Buddy.id, immediate: true, durationMinutes: 10, mode: "audio",
+    }), invitationSchema),
+    success(post("buddy3", "invites", {
+      buddyId: b3Buddy.id, immediate: true, durationMinutes: 10, mode: "audio",
+    }), invitationSchema),
+  ]);
+
+  await state(post("buddy2", "buddies/availability", { available: false }));
+  await failure(post("buddy2", `invites/${from1.id}/respond`, { response: "accept" }), 409, "CONFLICT");
+  await state(post("buddy2", "buddies/availability", { available: true }));
+
+  const responses = await Promise.all([
+    post("buddy2", `invites/${from1.id}/respond`, { response: "accept" }),
+    post("buddy2", `invites/${from3.id}/respond`, { response: "accept" }),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+  const acceptedInvite = (await responses.find(({ status }) => status === 200).json()).data;
+  const rejectedInvite = acceptedInvite.id === from1.id ? from3 : from1;
+  assert.equal((await invites("buddy2")).find(({ id }) => id === rejectedInvite.id)?.status, "pending");
+
+  const activeMatch = (await state(api("buddy2", "state"))).activity.match;
+  await state(post("buddy2", `sessions/${activeMatch.id}/decline`));
+
+  const futureStart = new Date(Date.now() + 120_000).toISOString();
+  const scheduledRemote = await success(post("buddy1", "invites", {
+    buddyId: b1Buddy.id, startsAt: futureStart, durationMinutes: 15, mode: "audio",
+  }), invitationSchema);
+  await success(post("buddy2", `invites/${scheduledRemote.id}/respond`, { response: "accept" }), invitationSchema);
+  const remoteMatch = (await state(post("buddy1", `invites/${scheduledRemote.id}/start`))).activity.match;
+  await Promise.all([
+    state(post("buddy1", `sessions/${remoteMatch.id}/accept`, { mode: "audio" })),
+    state(post("buddy2", `sessions/${remoteMatch.id}/accept`, { mode: "audio" })),
+  ]);
+  const remoteToken = await success(post("buddy2", `sessions/${remoteMatch.id}/audio-token`), audioTokenSchema);
+  assert.equal((await verifier.verify(remoteToken.token)).video.room, remoteToken.roomName);
+  await state(post("buddy1", `sessions/${remoteMatch.id}/end`));
+  const remoteRoom = `showup-${remoteMatch.id}`;
+  const remoteDeleted = () => liveKitCalls.some(({ method, body }) => method === "DeleteRoom" && body.room === remoteRoom);
+  const cleanupWait = Date.now() + 5000;
+  while (!remoteDeleted() && Date.now() < cleanupWait) await setTimeout(25);
+  assert.ok(remoteDeleted());
+
+  const liveKitBeforeInPerson = liveKitCalls.length;
+  assert.equal((await state(api("buddy1", "state"))).gymVisit, null);
+  assert.equal((await state(api("buddy2", "state"))).gymVisit, null);
+  const scheduledInPerson = await success(post("buddy1", "invites", {
+    buddyId: b1Buddy.id, startsAt: new Date(Date.now() + 180_000).toISOString(), durationMinutes: 10, mode: "in_person",
+  }), invitationSchema);
+  assert.equal((await success(post("buddy2", `invites/${scheduledInPerson.id}/respond`, { response: "accept" }), invitationSchema)).status, "accepted");
+  assert.equal(liveKitCalls.length, liveKitBeforeInPerson);
+
+  const cancelled = await success(post("buddy1", `invites/${scheduledInPerson.id}/cancel`), invitationSchema);
+  assert.equal(cancelled.status, "cancelled");
+  await failure(post("buddy2", `invites/${scheduledInPerson.id}/start`), 409, "CONFLICT");
+
+  const pendingToDisconnect = await success(post("buddy3", "invites", {
+    buddyId: b3Buddy.id, startsAt: new Date(Date.now() + 240_000).toISOString(), durationMinutes: 10, mode: "audio",
+  }), invitationSchema);
+  await success(api("buddy2", `buddies/${b3Buddy.id}`, { method: "DELETE" }), acknowledgedSchema);
+  assert.equal((await invites("buddy3")).some(({ id }) => id === pendingToDisconnect.id), false);
+  await failure(post("buddy2", `invites/${pendingToDisconnect.id}/respond`, { response: "accept" }), 404, "NOT_FOUND");
+  await failure(post("buddy3", `invites/${pendingToDisconnect.id}/start`), 404, "NOT_FOUND");
 });

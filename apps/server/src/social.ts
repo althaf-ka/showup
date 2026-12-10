@@ -345,6 +345,7 @@ export class Social {
       return "CONFLICT";
     }
     if (status === "accepted" && row.kind === "immediate") {
+      if (!this.availability(userId, now, false).available) return "CONFLICT";
       const otherUserId = userId === row.a ? row.b : row.a;
       if (canStartImmediate && !canStartImmediate(otherUserId)) return "CONFLICT";
     }

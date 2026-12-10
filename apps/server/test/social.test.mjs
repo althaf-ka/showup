@@ -292,6 +292,12 @@ test("explicit availability expires, hides when busy and gates immediate invites
   assert.equal(accepted.status, "accepted");
   assert.equal(social.cancel("amy", fresh.id, now + 2 * minute + 2000, true), "CONFLICT");
   assert.equal(social.cancel("amy", fresh.id, now + 2 * minute + 2000, false).status, "cancelled");
+
+  assert.equal(social.setAvailability("zoe", true, false, now + 3 * minute), true);
+  const gated = social.propose("amy", immediateInput, now + 3 * minute);
+  assert.equal(social.setAvailability("zoe", false, false, now + 3 * minute + 500), true);
+  assert.equal(social.respond("zoe", gated.id, "accept", now + 3 * minute + 1000, () => true), "CONFLICT");
+  assert.equal(social.respond("zoe", gated.id, "decline", now + 3 * minute + 1500).status, "declined");
 });
 
 test("initializeSchema upgrades M2 users and invitations tables without losing data", (t) => {
@@ -336,4 +342,9 @@ test("initializeSchema upgrades M2 users and invitations tables without losing d
   initializeSchema(sql, "CODE-A", "CODE-B");
   const row = db.prepare("SELECT kind, expires_at, status FROM invitations WHERE id = 'inv1'").get();
   assert.deepEqual({ ...row }, { kind: "scheduled", expires_at: 5900000, status: "accepted" });
+  const users = db.prepare("SELECT id, display_name, language, gym_id, available_until FROM users ORDER BY id").all();
+  assert.deepEqual(users.map((user) => ({ ...user })), [
+    { id: "a", display_name: "Amy", language: "en", gym_id: null, available_until: null },
+    { id: "b", display_name: "Bob", language: "en", gym_id: null, available_until: null },
+  ]);
 });
