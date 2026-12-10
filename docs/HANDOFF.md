@@ -1,6 +1,6 @@
 # ShowUp handoff
 
-Backend Milestones 1 and 1.1 are implemented and verified locally. The Clerk Google sign-in smoke test is pending.
+Backend Milestones 1 and 1.1 are implemented and verified locally. The [M1.2 QR entry and gym visit proposal](BACKEND-HANDOFF.md#m12-frontend-integration-proposal) is awaiting API approval from both developers. The Clerk Google sign-in smoke test is pending.
 
 ## Current state
 
@@ -18,13 +18,13 @@ Backend Milestones 1 and 1.1 are implemented and verified locally. The Clerk Goo
 | `pnpm install` and `pnpm install --frozen-lockfile` | Passed. Dependency resolution reported the existing transitive deprecation for `node-domexception@1.0.0`. |
 | `pnpm typecheck` | Passed for shared, server and web. |
 | `pnpm --filter @showup/server exec wrangler types --check` | Passed. |
-| `pnpm --filter @showup/server test` | Passed all 18 checks on Hono `4.13.24` and `5.0.0`. Wrangler runs the real Worker and the Clerk SDK on local `workerd` against mocked Clerk HTTP responses and signed fixture sessions. |
+| `pnpm -r run test` | Passed all 18 existing M1 checks on Hono `5.0.0` during the M1.2 proposal review. Wrangler runs the real Worker and the Clerk SDK on local `workerd` against mocked Clerk HTTP responses and signed fixture sessions. |
 | `pnpm build` | Passed for the web app and the Worker dry run. |
-| Hono CLI `routes`, `request`, `batch` and `snapshot` | Route discovery, the health request, all four batch expectations and the status snapshot passed. Request execution uses `--runtime workerd` for this Worker's Durable Object import. |
+| Hono CLI `routes`, `snapshot` and `batch` | M1 route discovery, status snapshot and all four baseline batch expectations passed during the M1.2 proposal review. Request execution uses `--runtime workerd` for this Worker's Durable Object import. |
 | `pnpm dev` | Passed the same HTTP checks directly on port 8787 and through the Vite proxy on port 5173. Health returned 200, unauthenticated state and onboarding returned 401, and the former guest route returned 404. |
 | `pnpm run lint` | The repository has no lint script. |
 | `git diff --check` and local Markdown links | Passed. |
 
 ## Next action
 
-Developer 2 can integrate Clerk using [the frontend handoff](BACKEND-HANDOFF.md#frontend-integration). Both developers need a configured Clerk development instance with Google as the sole sign-in method to run [the live smoke test](BACKEND-HANDOFF.md#implementation-and-verification).
+Both developers will review the [proposed M1.2 requests, responses and QR flow](BACKEND-HANDOFF.md#m12-frontend-integration-proposal). Joint approval is needed before changing the API contract, shared schemas or Worker. Developer 2 can integrate the existing Clerk flow using [the frontend handoff](BACKEND-HANDOFF.md#frontend-integration). Both developers need a configured Clerk development instance with Google as the sole sign-in method to run [the live smoke test](BACKEND-HANDOFF.md#implementation-and-verification).
