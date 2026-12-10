@@ -256,10 +256,15 @@ test("queue retries preserve a live lease and stale search mutations cannot repl
 });
 
 test("two gym members complete an audio workout, connect, start an invite and block rematching", async () => {
+  await failure(post("alice", "gyms/resolve", { gymCode: gymCode.toLowerCase() }), 400, "INVALID_GYM_CODE");
+  const resolved = await post("alice", "gyms/resolve", { gymCode: ` ${gymCode} ` });
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.headers.get("Cache-Control"), "no-store");
   const [alice, bob, stranger] = await Promise.all([
     onboard("alice"), onboard("bob"), onboard("stranger"),
   ]);
   assert.ok(alice.profile.gymId);
+  assert.deepEqual(await resolved.json(), { data: { gymId: alice.profile.gymId } });
   assert.equal(alice.profile.gymId, bob.profile.gymId);
   assert.equal(new Set([alice.profile.id, bob.profile.id, stranger.profile.id]).size, 3);
   const [checkedAlice, checkedBob] = await Promise.all([
@@ -304,8 +309,25 @@ test("two gym members complete an audio workout, connect, start an invite and bl
   await failure(post("stranger", `${workout}/audio-token`), 404, "NOT_FOUND");
   await failure(post("bob", `${workout}/feedback`, { runItBack: true }), 409, "CONFLICT");
 
-  const room = await success(post("alice", `${workout}/audio-token`), audioTokenSchema);
-  const secondParticipant = await success(post("bob", `${workout}/audio-token`), audioTokenSchema);
+  const gate = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+  roomCreateGate = gate;
+  const joins = [post("alice", `${workout}/audio-token`)];
+  try {
+    await Promise.race([
+      gate.started.promise,
+      joins[0].then((response) => assert.fail(`First join completed before CreateRoom (${response.status})`)),
+    ]);
+    const secondJoin = post("bob", `${workout}/audio-token`);
+    joins.push(secondJoin);
+    await Promise.race([
+      setTimeout(150),
+      secondJoin.then((response) => assert.fail(`Second join completed before CreateRoom (${response.status})`)),
+    ]);
+  } finally {
+    gate.release.resolve();
+    roomCreateGate = undefined;
+  }
+  const [room, secondParticipant] = await Promise.all(joins.map((join) => success(join, audioTokenSchema)));
   const reconnect = await success(post("alice", `${workout}/audio-token`), audioTokenSchema);
   assert.equal(room.url, `wss://${liveKitHost}`);
   for (const [ticket, member] of [[room, alice], [secondParticipant, bob], [reconnect, alice]]) {
@@ -348,8 +370,12 @@ test("two gym members complete an audio workout, connect, start an invite and bl
   const feedback = (actor, runItBack) => success(
     post(actor, `${workout}/feedback`, { runItBack }), acknowledgedSchema,
   );
+  await failure(post("stranger", `${workout}/feedback`, { runItBack: true }), 404, "NOT_FOUND");
+  const bobBeforeFeedback = await state(api("bob", "state"));
   assert.deepEqual(await feedback("alice", true), { ok: true });
   assert.deepEqual(await Promise.all(actors.map(buddies)), [[], []]);
+  const bobAfterFeedback = await state(api("bob", "state"));
+  assert.deepEqual(bobAfterFeedback, { ...bobBeforeFeedback, serverTime: bobAfterFeedback.serverTime });
   assert.deepEqual(await feedback("alice", false), { ok: true });
   assert.deepEqual(await feedback("bob", true), { ok: true });
   const [[aliceBuddy, ...aliceExtra], [bobBuddy, ...bobExtra]] = await Promise.all(actors.map(buddies));
@@ -378,6 +404,7 @@ test("two gym members complete an audio workout, connect, start an invite and bl
     durationMinutes: cancelled.durationMinutes, mode: cancelled.mode,
   }), invitationSchema), cancelled);
   await failure(post("bob", `${pendingWorkout}/accept`, acceptAudio), 409, "CONFLICT");
+  await failure(post("bob", `${cancelledPlan}/start`), 409, "CONFLICT");
   assert.equal((await state(api("bob", "state"))).activity.reason, "declined");
 
   const invitation = await success(post("alice", "invites", {
@@ -391,20 +418,25 @@ test("two gym members complete an audio workout, connect, start an invite and bl
   assert.deepEqual(await invites("bob"), [invitation, cancelled]);
   assert.deepEqual(await invites("stranger"), []);
   const plan = `invites/${invitation.id}`;
+  await failure(post("stranger", `${plan}/respond`, { response: "accept" }), 404, "NOT_FOUND");
+  await failure(post("stranger", `${plan}/cancel`), 404, "NOT_FOUND");
+  await failure(post("stranger", `${plan}/start`), 404, "NOT_FOUND");
   await failure(post("bob", `${plan}/start`), 409, "CONFLICT");
   await failure(post("alice", `${plan}/respond`, { response: "accept" }), 404, "NOT_FOUND");
   const confirmed = await success(post("bob", `${plan}/respond`, { response: "accept" }), invitationSchema);
   assert.equal(confirmed.status, "accepted");
   for (const actor of actors) assert.equal((await state(api(actor, "state"))).activity.status, "ended");
-  const opened = await state(post("bob", `${plan}/start`));
+  const [opened, replayed] = await Promise.all(
+    actors.map((actor) => state(post(actor, `${plan}/start`))),
+  );
   assert.equal(opened.activity.status, "matched");
+  assert.equal(replayed.activity.status, "matched");
   const invited = opened.activity.match;
   assert.notEqual(invited.id, match.id);
   assert.equal(invited.durationMinutes, 15);
   assert.deepEqual(invited.availableModes, ["in_person"]);
   assert.equal(invited.yourAcceptedMode, null);
   assert.equal(invited.companionAcceptedMode, null);
-  const replayed = await state(post("alice", `${plan}/start`));
   assert.equal(replayed.activity.match.id, invited.id);
   const invitedWorkout = `sessions/${invited.id}`;
   assert.equal((await state(post("alice", `${invitedWorkout}/accept`, acceptInPerson))).activity.status, "matched");

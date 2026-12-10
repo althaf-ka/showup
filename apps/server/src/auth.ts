@@ -1,4 +1,5 @@
 import { createClerkClient, type ClerkClient } from "@clerk/backend";
+import { TokenVerificationErrorReason } from "@clerk/backend/errors";
 import { createMiddleware } from "hono/factory";
 import { apiError } from "./error";
 import type { LiveKitEnv } from "./livekit";
@@ -54,6 +55,11 @@ export const requireSession = createMiddleware<SessionEnv>(async (c, next) => {
     issuer,
     clockSkewInMs: 0,
   });
+  if (!result.isAuthenticated &&
+      (result.reason === TokenVerificationErrorReason.RemoteJWKFailedToLoad ||
+        result.reason === TokenVerificationErrorReason.InvalidSecretKey)) {
+    return c.json(apiError("SERVICE_UNAVAILABLE", "Sign-in verification is unavailable"), 503);
+  }
   const auth = result.toAuth();
   if (!auth?.isAuthenticated || !auth.userId || !auth.sessionId) {
     return c.json(apiError("UNAUTHORIZED", "Sign in to continue"), 401);

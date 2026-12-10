@@ -22,6 +22,7 @@ const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url
 let scratch;
 let worker;
 let profileLookups = 0;
+let jwksUnavailable = false;
 
 function session(claims = {}, key = privateKey, category = "cl_B7d4PD111AAA") {
   const now = Math.floor(Date.now() / 1000);
@@ -73,7 +74,11 @@ function mockClerk(request) {
   assert.equal(url.origin, "https://api.clerk.com");
   assert.equal(request.headers.get("Authorization"), `Bearer ${secretKey}`);
   assert.equal(request.method, "GET");
-  if (url.pathname === "/v1/jwks") return Response.json({ keys: [jwk] });
+  if (url.pathname === "/v1/jwks") {
+    return jwksUnavailable
+      ? Response.json({ errors: [{ message: "private key-service error" }] }, { status: 503 })
+      : Response.json({ keys: [jwk] });
+  }
 
   profileLookups++;
   const id = url.pathname.replace(/^\/v1\/users\//, "");
@@ -151,6 +156,20 @@ test("both routes require a Bearer header even when a Clerk cookie is present", 
   await assertError(await api("state"), 401, "UNAUTHORIZED");
   await assertError(await api("onboarding", { method: "POST" }), 401, "UNAUTHORIZED");
   await assertError(await api("state", { headers: { Cookie: `__session=${session()}` } }), 401, "UNAUTHORIZED");
+});
+
+test("Clerk key-service failures return a retryable error and verification recovers", async () => {
+  await worker.dispose();
+  worker = await startWorker();
+  const headers = auth();
+  jwksUnavailable = true;
+  try {
+    const message = await assertError(await api("state", { headers }), 503, "SERVICE_UNAVAILABLE");
+    assert.doesNotMatch(message, /private key-service error|clerk\.com/);
+  } finally {
+    jwksUnavailable = false;
+  }
+  await readState(await api("state", { headers }));
 });
 
 test("malformed, invalid and incomplete Clerk sessions are rejected", async (t) => {

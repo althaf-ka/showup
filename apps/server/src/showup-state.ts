@@ -21,6 +21,7 @@ export class ShowUpState extends DurableObject<ServerBindings> {
   private readonly workouts: Workouts;
   private readonly social = new Social(this.sql);
   private readonly liveKit: ReturnType<typeof getLiveKit>;
+  private readonly roomCreations = new Map<string, Promise<Result<true>>>();
 
   constructor(ctx: DurableObjectState, env: ServerBindings) {
     super(ctx, env);
@@ -151,36 +152,20 @@ export class ShowUpState extends DurableObject<ServerBindings> {
           row.end_at - now < 1000 || this.workouts.blocked(row.a, row.b)) return "CONFLICT";
       if (!liveKit) return "SERVICE_UNAVAILABLE";
       if (!this.takeLimit(profile.id, "audio", 15, 60_000, now)) return "RATE_LIMITED";
-      const needsRoom = row.room_state !== 2;
-      const lease = now + provisioningLeaseMs;
-      if (needsRoom) {
-        if ((row.provision_until ?? 0) > now) return "SERVICE_UNAVAILABLE";
-        this.sql.exec("UPDATE sessions SET room_state=1,provision_until=? WHERE id=?", lease, id);
-      }
-      return { userId: profile.id, needsRoom, lease, deadline: row.end_at };
+      return { userId: profile.id, needsRoom: row.room_state !== 2, deadline: row.end_at };
     });
     if (typeof authorized === "string") return authorized;
     if (!liveKit) return "SERVICE_UNAVAILABLE";
 
     const roomName = `showup-${id}`;
     if (authorized.needsRoom) {
-      try {
-        await liveKit.createRoom(roomName, Math.max(1, Math.ceil((authorized.deadline - Date.now()) / 1000)));
-      } catch {
-        // The provider may have processed a timed-out request. Keep the lease and clean up at termination.
-        return "SERVICE_UNAVAILABLE";
+      let creation = this.roomCreations.get(id);
+      if (!creation) {
+        creation = this.createAudioRoom(liveKit, id, roomName).finally(() => this.roomCreations.delete(id));
+        this.roomCreations.set(id, creation);
       }
-      const created = await this.run((now) => {
-        const row = this.workouts.session(id);
-        if (row.provision_until !== authorized.lease) return false;
-        if (row.ended_at !== null) {
-          this.sql.exec("UPDATE sessions SET room_state=2,provision_until=NULL,cleanup_at=? WHERE id=?", now, id);
-          return false;
-        }
-        this.sql.exec("UPDATE sessions SET room_state=2,provision_until=NULL WHERE id=?", id);
-        return true;
-      });
-      if (!created) return "CONFLICT";
+      const created = await creation;
+      if (created !== true) return created;
     }
 
     let token: AudioToken;
@@ -193,6 +178,38 @@ export class ShowUpState extends DurableObject<ServerBindings> {
       const row = this.workouts.ownedSession(authorized.userId, id);
       return row && row.ended_at === null && row.end_at !== null && row.end_at > now &&
         !this.workouts.blocked(row.a, row.b) ? token : "CONFLICT";
+    });
+  }
+
+  private async createAudioRoom(
+    liveKit: NonNullable<ReturnType<typeof getLiveKit>>, id: string, roomName: string,
+  ): Promise<Result<true>> {
+    const reservation = await this.run((now) => {
+      const row = this.workouts.session(id);
+      if (row.ended_at !== null || row.end_at === null || row.end_at - now < 1000) return "CONFLICT";
+      if (row.room_state === 2) return true;
+      if ((row.provision_until ?? 0) > now) return "SERVICE_UNAVAILABLE";
+      const lease = now + provisioningLeaseMs;
+      this.sql.exec("UPDATE sessions SET room_state=1,provision_until=? WHERE id=?", lease, id);
+      return { lease, durationSeconds: Math.ceil((row.end_at - now) / 1000) };
+    });
+    if (typeof reservation !== "object") return reservation;
+
+    try {
+      await liveKit.createRoom(roomName, reservation.durationSeconds);
+    } catch {
+      // The provider may have processed a timed-out request. Keep the lease and clean up at termination.
+      return "SERVICE_UNAVAILABLE";
+    }
+    return this.run((now) => {
+      const row = this.workouts.session(id);
+      if (row.provision_until !== reservation.lease) return "CONFLICT";
+      if (row.ended_at !== null) {
+        this.sql.exec("UPDATE sessions SET room_state=2,provision_until=NULL,cleanup_at=? WHERE id=?", now, id);
+        return "CONFLICT";
+      }
+      this.sql.exec("UPDATE sessions SET room_state=2,provision_until=NULL WHERE id=?", id);
+      return true;
     });
   }
 

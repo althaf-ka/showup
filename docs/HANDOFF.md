@@ -1,8 +1,8 @@
 # ShowUp handoff
 
-The M2 backend implements the jointly approved core MVP. It includes the M1.2 gym entry and visit flow, atomic matching, explicit session consent, LiveKit audio credentials and cleanup, block and report, private Run It Back, buddies and workout invitations. Developer 2 owns frontend integration.
+M3 verified the jointly approved core backend on local `workerd`. The frontend includes a labeled mock workout preview. Developer 2 owns integrating the product flow and the demo remains open pending staging and two-device acceptance.
 
-The starting checkout was clean and `859f4a9` matched the local `origin/main` ref. Health, Clerk state and onboarding were live in the baseline. Gym visits and the rest of the workout API were drafts. All 18 baseline tests passed. The repository did not contain `docs/prompts/backend-m2.md`. Wave 0 used the supplied `showup-backend-m2.md` attachment.
+The M3 baseline at `a81120e` passed 52 tests. Concurrent first audio joins now share a single room creation, and a Clerk signing-key service outage returns a retryable `503`. The authenticated Worker regression now checks QR resolution before onboarding, concurrent audio joins and invitation starts, and privacy and participant scope for feedback and invitations.
 
 ## Frontend mock preview
 
@@ -20,13 +20,13 @@ Run `pnpm dev:web` to open the labeled mock workout journey. The preview uses lo
 | `pnpm typecheck` | Passed for shared, server and web. |
 | `pnpm --filter @showup/server exec wrangler types --check` | Passed. |
 | `pnpm build` | Passed for the web build and Wrangler dry run. |
-| `pnpm -r run test` | Passed all 52 checks. |
-| Hono CLI `routes`, `snapshot --status-only --runtime workerd` and `batch --runtime workerd --compact` | Discovered 25 routes and passed 26 credential-free HTTP expectations, including the removed guest route. |
-| `pnpm run` | The repository has no lint script. |
+| `pnpm -r run test` | Passed all 53 tests. |
+| Hono CLI `routes`, `request /api/health`, `snapshot --status-only` and `batch --compact` | Discovered 25 routes and passed 27 credential-free HTTP expectations on `workerd`, including the removed guest route. |
+| `pnpm exec wrangler dev --local` and HTTP smoke against an isolated Worker | Health returned `200`. Private state returned `401` and `Cache-Control: no-store`. |
 | `git diff --check` and local Markdown links | Passed. |
 
 The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed Clerk fixtures and mocked Clerk and LiveKit HTTP. It runs the production Hono Worker, SQLite Durable Object and LiveKit signing code. The [alarm test](../apps/server/test/session-alarm.test.mjs) accelerates the stored deadline in an isolated test fixture and observes cleanup with no client request, then retries a provider failure after a Worker restart.
 
 ## Next action
 
-Developer 2 can integrate the [API contract](CONTRACT.md) and follow the [frontend integration sequence](BACKEND-HANDOFF.md#frontend-integration). The live demo requires a configured Clerk Google instance, frontend integration, a LiveKit Cloud sandbox with automatic room creation disabled and two clients. Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) before demo sign-off or public stranger use. P1 remains deferred.
+Developer 2 can integrate against the [API contract](CONTRACT.md) using the [frontend integration sequence](BACKEND-HANDOFF.md#frontend-integration). Configure the [staging deployment](BACKEND-HANDOFF.md#staging-deployment) with a Clerk Google instance, LiveKit Cloud sandbox and same-origin HTTPS routing. Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm sign-in, audio, cleanup and stale-token rejection before demo sign-off.
