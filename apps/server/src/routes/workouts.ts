@@ -1,6 +1,6 @@
 import {
-  acceptSessionInputSchema, blockInputSchema, feedbackInputSchema, gymCheckInInputSchema,
-  gymCheckoutInputSchema, gymExtendInputSchema, gymJoinInputSchema, gymResolveInputSchema,
+  acceptSessionInputSchema, blockInputSchema, buddyAvailabilityInputSchema, feedbackInputSchema,
+  gymCheckInInputSchema, gymCheckoutInputSchema, gymExtendInputSchema, gymJoinInputSchema, gymResolveInputSchema,
   inviteInputSchema, queueJoinInputSchema, reportInputSchema, respondToInviteInputSchema, searchInputSchema,
 } from "@showup/shared";
 import { Hono, type Context } from "hono";
@@ -57,6 +57,8 @@ export const workouts = new Hono<SessionEnv>()
   .post("/api/sessions/:id/feedback", requireSession, (c) =>
     body(c, feedbackInputSchema, (input) => store(c).feedback(c.var.clerkUserId, c.req.param("id"), input.runItBack)))
   .get("/api/buddies", requireSession, read((rpc, actor) => rpc.listBuddies(actor)))
+  .post("/api/buddies/availability", requireSession, (c) =>
+    body(c, buddyAvailabilityInputSchema, (input) => store(c).setBuddyAvailability(c.var.clerkUserId, input.available)))
   .delete("/api/buddies/:id", requireSession, async (c) =>
     respond(c, await store(c).removeBuddy(c.var.clerkUserId, c.req.param("id"))))
   .get("/api/invites", requireSession, read((rpc, actor) => rpc.listInvites(actor)))

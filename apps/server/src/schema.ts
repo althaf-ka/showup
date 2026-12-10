@@ -11,7 +11,8 @@ export function initializeSchema(sql: SqlStorage, pilotCode: string | null, seco
       image_url TEXT,
       language TEXT NOT NULL,
       is_adult INTEGER NOT NULL CHECK (is_adult = 1),
-      gym_id TEXT REFERENCES gyms(id)
+      gym_id TEXT REFERENCES gyms(id),
+      available_until INTEGER
     );
     CREATE TABLE IF NOT EXISTS gym_check_in_versions (
       user_id TEXT PRIMARY KEY REFERENCES users(id), version TEXT NOT NULL
@@ -32,10 +33,13 @@ export function initializeSchema(sql: SqlStorage, pilotCode: string | null, seco
     CREATE TABLE IF NOT EXISTS invitations (
       id TEXT PRIMARY KEY NOT NULL,
       buddy_id TEXT NOT NULL REFERENCES buddies(id) ON DELETE CASCADE,
-      proposed_by TEXT NOT NULL REFERENCES users(id), starts_at INTEGER NOT NULL,
+      proposed_by TEXT NOT NULL REFERENCES users(id),
+      kind TEXT NOT NULL DEFAULT 'scheduled' CHECK(kind IN ('scheduled','immediate')),
+      starts_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
       duration_minutes INTEGER NOT NULL CHECK(duration_minutes IN (10,15,20)),
       mode TEXT NOT NULL CHECK(mode IN ('audio','in_person')),
-      status TEXT NOT NULL CHECK(status IN ('pending','accepted','declined','cancelled')),
+      status TEXT NOT NULL CHECK(status IN ('pending','accepted','declined','cancelled','expired')),
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS invitations_buddy ON invitations(buddy_id);
@@ -82,6 +86,36 @@ export function initializeSchema(sql: SqlStorage, pilotCode: string | null, seco
       count INTEGER NOT NULL, PRIMARY KEY(user_id,action)
     );
   `);
+  if (!sql.exec<{ name: string }>("PRAGMA table_info(users)").toArray().some(({ name }) => name === "available_until")) {
+    sql.exec("ALTER TABLE users ADD COLUMN available_until INTEGER");
+  }
+  if (!sql.exec<{ name: string }>("PRAGMA table_info(invitations)").toArray().some(({ name }) => name === "expires_at")) {
+    sql.exec(`
+      CREATE TABLE invitations_migrated (
+        id TEXT PRIMARY KEY NOT NULL,
+        buddy_id TEXT NOT NULL REFERENCES buddies(id) ON DELETE CASCADE,
+        proposed_by TEXT NOT NULL REFERENCES users(id),
+        kind TEXT NOT NULL DEFAULT 'scheduled' CHECK(kind IN ('scheduled','immediate')),
+        starts_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        duration_minutes INTEGER NOT NULL CHECK(duration_minutes IN (10,15,20)),
+        mode TEXT NOT NULL CHECK(mode IN ('audio','in_person')),
+        status TEXT NOT NULL CHECK(status IN ('pending','accepted','declined','cancelled','expired')),
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO invitations_migrated (
+        id, buddy_id, proposed_by, kind, starts_at, expires_at, duration_minutes, mode, status, created_at
+      )
+      SELECT
+        id, buddy_id, proposed_by, 'scheduled', starts_at,
+        CASE WHEN status = 'accepted' THEN starts_at + 900000 ELSE starts_at END,
+        duration_minutes, mode, status, created_at
+      FROM invitations;
+      DROP TABLE invitations;
+      ALTER TABLE invitations_migrated RENAME TO invitations;
+      CREATE INDEX IF NOT EXISTS invitations_buddy ON invitations(buddy_id);
+    `);
+  }
   if (!sql.exec<{ name: string }>("PRAGMA table_info(reservations)").toArray().some(({ name }) => name === "fallback_languages")) {
     sql.exec("ALTER TABLE reservations ADD COLUMN fallback_languages TEXT");
   }

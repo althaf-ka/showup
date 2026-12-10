@@ -142,6 +142,7 @@ export const stateSchema = z.discriminatedUnion("onboardingRequired", [
     gymCheckInVersion: z.null(),
     queueJoinVersion: z.null(),
     lastSession: z.null(),
+    buddyAvailability: z.null(),
   }),
   z.object({
     onboardingRequired: z.literal(false),
@@ -152,6 +153,7 @@ export const stateSchema = z.discriminatedUnion("onboardingRequired", [
     gymCheckInVersion: id.nullable(),
     queueJoinVersion: id.nullable(),
     lastSession: endedActivitySchema.nullable(),
+    buddyAvailability: z.lazy(() => buddyAvailabilitySchema),
   }),
 ]);
 export type State = z.infer<typeof stateSchema>;
@@ -170,25 +172,51 @@ export type AudioToken = z.infer<typeof audioTokenSchema>;
 export const feedbackInputSchema = z.strictObject({ runItBack: z.boolean() });
 export type FeedbackInput = z.infer<typeof feedbackInputSchema>;
 
+export const buddyAvailabilityInputSchema = z.strictObject({ available: z.boolean() });
+export type BuddyAvailabilityInput = z.infer<typeof buddyAvailabilityInputSchema>;
+
+export const buddyAvailabilitySchema = z.object({
+  available: z.boolean(),
+  until: utcTimestamp.nullable(),
+});
+export type BuddyAvailability = z.infer<typeof buddyAvailabilitySchema>;
+
 export const buddySchema = z.object({
   id,
   companion: companionSchema,
   connectedAt: utcTimestamp,
+  availability: buddyAvailabilitySchema,
 });
 export type Buddy = z.infer<typeof buddySchema>;
 
-export const inviteInputSchema = z.strictObject({
+export const scheduledInviteInputSchema = z.strictObject({
   buddyId: id,
   startsAt: utcTimestamp,
   durationMinutes,
   mode: sessionMode,
 });
+export const immediateInviteInputSchema = z.strictObject({
+  buddyId: id,
+  immediate: z.literal(true),
+  durationMinutes,
+  mode: sessionMode,
+});
+export const inviteInputSchema = z.union([
+  scheduledInviteInputSchema,
+  immediateInviteInputSchema,
+]);
 export type InviteInput = z.infer<typeof inviteInputSchema>;
 
-export const invitationSchema = inviteInputSchema.extend({
+export const invitationSchema = z.object({
   id,
+  buddyId: id,
   proposedBy: id,
-  status: z.enum(["pending", "accepted", "declined", "cancelled"]),
+  kind: z.enum(["scheduled", "immediate"]),
+  startsAt: utcTimestamp,
+  expiresAt: utcTimestamp,
+  durationMinutes,
+  mode: sessionMode,
+  status: z.enum(["pending", "accepted", "declined", "cancelled", "expired"]),
   createdAt: utcTimestamp,
 });
 export type Invitation = z.infer<typeof invitationSchema>;

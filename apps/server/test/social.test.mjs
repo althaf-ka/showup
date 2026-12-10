@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { initializeSchema } from "../src/schema.ts";
 import { Social } from "../src/social.ts";
 
 const minute = 60_000;
 const now = Date.parse("2026-12-11T12:00:00Z");
 const startsAt = now + 60 * minute;
 const iso = (time) => new Date(time).toISOString();
+const unavailable = { available: false, until: null };
 const session = { id: "completed", a: "zoe", b: "amy", feedbackUntil: now + 24 * 60 * minute };
 const acknowledged = { ok: true };
 
@@ -14,7 +16,7 @@ function fixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`
-    CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT, language TEXT, gym_id TEXT);
+    CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT, language TEXT, gym_id TEXT, available_until INTEGER);
     CREATE TABLE blocks (
       blocker_id TEXT, blocked_id TEXT, PRIMARY KEY (blocker_id, blocked_id)
     );
@@ -27,15 +29,20 @@ function fixture(t) {
     );
     CREATE TABLE invitations (
       id TEXT PRIMARY KEY, buddy_id TEXT REFERENCES buddies(id) ON DELETE CASCADE,
-      proposed_by TEXT, starts_at INTEGER, duration_minutes INTEGER, mode TEXT,
+      proposed_by TEXT, kind TEXT NOT NULL DEFAULT 'scheduled',
+      starts_at INTEGER, expires_at INTEGER NOT NULL, duration_minutes INTEGER, mode TEXT,
       status TEXT, created_at INTEGER
     );
     INSERT INTO users VALUES
-      ('amy', 'Amy', 'en', 'pilot'), ('zoe', 'Zoe', 'en', 'pilot'),
-      ('lee', 'Lee', 'fr', NULL), ('sam', 'Sam', 'en', NULL);
+      ('amy', 'Amy', 'en', 'pilot', NULL), ('zoe', 'Zoe', 'en', 'pilot', NULL),
+      ('lee', 'Lee', 'fr', NULL, NULL), ('sam', 'Sam', 'en', NULL, NULL);
   `);
   const sql = {
     exec(query, ...params) {
+      if (params.length === 0 && query.includes(";")) {
+        db.exec(query);
+        return { toArray: () => [] };
+      }
       const rows = db.prepare(query).all(...params);
       return { toArray: () => rows };
     },
@@ -76,6 +83,7 @@ test("mutual yes creates one canonical buddy and old feedback cannot restore it"
     id,
     companion: { id: "zoe", displayName: "Zoe", language: "en" },
     connectedAt: iso(now),
+    availability: unavailable,
   }]);
   assert.deepEqual(social.buddies("zoe")[0].companion, {
     id: "amy", displayName: "Amy", language: "en",
@@ -127,7 +135,13 @@ test("proposals require visible buddies and a future time and replay outstanding
   assert.equal(social.propose("amy", { ...input, startsAt: "invalid" }, now), "CONFLICT");
   const pending = social.propose("amy", input, now);
   assert.deepEqual(pending, {
-    ...input, id: pending.id, proposedBy: "amy", status: "pending", createdAt: iso(now),
+    ...input,
+    id: pending.id,
+    proposedBy: "amy",
+    kind: "scheduled",
+    expiresAt: input.startsAt,
+    status: "pending",
+    createdAt: iso(now),
   });
   assert.deepEqual(social.propose("amy", input, now + 1), pending);
   assert.deepEqual(social.invites("amy"), [pending]);
@@ -160,11 +174,11 @@ test("invitees respond and proposers cancel, with stable retries for terminal re
   const rescheduled = { ...input, startsAt: new Date(rescheduledAt).toISOString() };
   const reproposed = social.propose("amy", rescheduled, now);
   assert.notEqual(reproposed.id, pending.id);
-  const accepted = { ...reproposed, status: "accepted" };
+  const accepted = { ...reproposed, status: "accepted", expiresAt: iso(rescheduledAt + 15 * minute) };
   assert.deepEqual(social.respond("zoe", reproposed.id, "accept", now), accepted);
   assert.deepEqual(social.respond("zoe", reproposed.id, "accept", rescheduledAt + 1), accepted);
   assert.equal(social.respond("zoe", reproposed.id, "decline", now), "CONFLICT");
-  const cancelled = { ...reproposed, status: "cancelled" };
+  const cancelled = { ...accepted, status: "cancelled" };
   assert.deepEqual(social.cancel("amy", reproposed.id, now), cancelled);
   assert.deepEqual(social.cancel("amy", reproposed.id, rescheduledAt + 1), cancelled);
   assert.equal(social.respond("zoe", reproposed.id, "accept", now), "CONFLICT");
@@ -201,7 +215,7 @@ test("in-person invites recheck current shared membership at each transition", (
   db.exec("UPDATE users SET gym_id = 'second' WHERE id = 'zoe'");
   assert.equal(social.respond("zoe", pending.id, "accept", now), "CONFLICT");
   db.exec("UPDATE users SET gym_id = 'pilot' WHERE id = 'zoe'");
-  const accepted = { ...pending, status: "accepted" };
+  const accepted = { ...pending, status: "accepted", expiresAt: iso(startsAt + 15 * minute) };
   assert.deepEqual(social.respond("zoe", pending.id, "accept", now), accepted);
   db.exec("UPDATE users SET gym_id = NULL WHERE id = 'amy'");
   assert.deepEqual(social.respond("zoe", pending.id, "accept", now), accepted);
@@ -234,4 +248,92 @@ test("blocks hide both sides of a relationship and removing a pair cascades its 
   assert.deepEqual(social.disconnect("lee", otherBuddyId), acknowledged);
   assert.equal(db.prepare("SELECT id FROM invitations WHERE id = ?").get(other.id), undefined);
   assert.deepEqual(social.invites("amy"), []);
+});
+
+test("explicit availability expires, hides when busy and gates immediate invites", (t) => {
+  const { social } = fixture(t);
+  const buddyId = connect(social);
+  const immediateInput = { buddyId, immediate: true, durationMinutes: 15, mode: "audio" };
+
+  assert.equal(social.setAvailability("zoe", true, true, now), "CONFLICT");
+  assert.equal(social.propose("amy", immediateInput, now), "CONFLICT");
+  assert.equal(social.setAvailability("zoe", true, false, now), true);
+
+  const zoeAvailableUntil = iso(now + 30 * minute);
+  assert.deepEqual(social.availability("zoe", now, false), { available: true, until: zoeAvailableUntil });
+  assert.deepEqual(social.availability("zoe", now, true), unavailable);
+  assert.deepEqual(social.buddies("amy", now)[0].availability, { available: true, until: zoeAvailableUntil });
+  assert.deepEqual(social.buddies("amy", now, new Set(["zoe"]))[0].availability, unavailable);
+  assert.deepEqual(social.buddies("amy", now + 30 * minute)[0].availability, unavailable);
+
+  assert.equal(social.propose("amy", immediateInput, now, { callerBusy: true }), "CONFLICT");
+  assert.equal(social.propose("amy", immediateInput, now, { companionBusy: true }), "CONFLICT");
+
+  const invite = social.propose("amy", immediateInput, now);
+  assert.equal(invite.kind, "immediate");
+  assert.equal(invite.status, "pending");
+  assert.equal(invite.startsAt, iso(now));
+  assert.equal(invite.expiresAt, iso(now + 2 * minute));
+
+  assert.deepEqual(social.propose("amy", immediateInput, now + 1000), invite);
+  assert.equal(social.propose("amy", { ...immediateInput, durationMinutes: 20 }, now + 1000), "CONFLICT");
+  assert.equal(social.propose("zoe", immediateInput, now + 1000), "CONFLICT");
+
+  assert.equal(social.respond("zoe", invite.id, "accept", now + 1000, () => false), "CONFLICT");
+  assert.equal(social.respond("zoe", invite.id, "accept", now + 2 * minute), "CONFLICT");
+  assert.equal(social.invites("amy", now + 2 * minute)[0].status, "expired");
+  assert.equal(social.cancel("amy", invite.id, now + 2 * minute), "CONFLICT");
+
+  const fresh = social.propose("amy", immediateInput, now + 2 * minute);
+  assert.notEqual(fresh.id, invite.id);
+  assert.equal(fresh.status, "pending");
+
+  const accepted = social.respond("zoe", fresh.id, "accept", now + 2 * minute + 1000, () => true);
+  assert.equal(accepted.status, "accepted");
+  assert.equal(social.cancel("amy", fresh.id, now + 2 * minute + 2000, true), "CONFLICT");
+  assert.equal(social.cancel("amy", fresh.id, now + 2 * minute + 2000, false).status, "cancelled");
+});
+
+test("initializeSchema upgrades M2 users and invitations tables without losing data", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE gyms (id TEXT PRIMARY KEY NOT NULL, code TEXT UNIQUE);
+    CREATE TABLE users (
+      id TEXT PRIMARY KEY NOT NULL, clerk_user_id TEXT UNIQUE NOT NULL,
+      display_name TEXT NOT NULL, image_url TEXT, language TEXT NOT NULL,
+      is_adult INTEGER NOT NULL CHECK (is_adult = 1), gym_id TEXT REFERENCES gyms(id)
+    );
+    CREATE TABLE buddies (
+      id TEXT PRIMARY KEY NOT NULL, a TEXT NOT NULL REFERENCES users(id),
+      b TEXT NOT NULL REFERENCES users(id), connected_at INTEGER NOT NULL,
+      UNIQUE(a,b), CHECK(a < b)
+    );
+    CREATE TABLE invitations (
+      id TEXT PRIMARY KEY NOT NULL,
+      buddy_id TEXT NOT NULL REFERENCES buddies(id) ON DELETE CASCADE,
+      proposed_by TEXT NOT NULL REFERENCES users(id), starts_at INTEGER NOT NULL,
+      duration_minutes INTEGER NOT NULL CHECK(duration_minutes IN (10,15,20)),
+      mode TEXT NOT NULL CHECK(mode IN ('audio','in_person')),
+      status TEXT NOT NULL CHECK(status IN ('pending','accepted','declined','cancelled')),
+      created_at INTEGER NOT NULL
+    );
+    INSERT INTO users VALUES ('a', 'ck_a', 'Amy', NULL, 'en', 1, NULL);
+    INSERT INTO users VALUES ('b', 'ck_b', 'Bob', NULL, 'en', 1, NULL);
+    INSERT INTO buddies VALUES ('bud1', 'a', 'b', 1000);
+    INSERT INTO invitations VALUES ('inv1', 'bud1', 'a', 5000000, 15, 'audio', 'accepted', 2000);
+  `);
+  const sql = {
+    exec(query, ...params) {
+      if (params.length === 0 && query.includes(";")) {
+        db.exec(query);
+        return { toArray: () => [] };
+      }
+      const rows = db.prepare(query).all(...params);
+      return { toArray: () => rows };
+    },
+  };
+  initializeSchema(sql, "CODE-A", "CODE-B");
+  const row = db.prepare("SELECT kind, expires_at, status FROM invitations WHERE id = 'inv1'").get();
+  assert.deepEqual({ ...row }, { kind: "scheduled", expires_at: 5900000, status: "accepted" });
 });

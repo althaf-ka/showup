@@ -55,7 +55,7 @@ async function mockUpstream(request) {
     assert.equal(request.method, "GET");
     assert.ok(request.headers.get("Authorization") === `Bearer ${clerkSecret}`);
     if (url.pathname === "/v1/jwks") return Response.json({ keys: [jwk] });
-    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12])$/);
+    assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12]|buddy[12])$/);
     const id = url.pathname.split("/").at(-1);
     return Response.json({ object: "user", id, first_name: id.slice(5), has_image: false });
   }
@@ -90,6 +90,7 @@ before(async () => {
     LIVEKIT_API_KEY: liveKitKey,
     LIVEKIT_API_SECRET: liveKitSecret,
     SEARCH_LEASE_SECONDS: 3,
+    IMMEDIATE_INVITE_SECONDS: 1,
   };
   writeFileSync(envFile, Object.entries(vars).map(([key, value]) => `${key}=${value}`).join("\n"));
   worker = await unstable_startWorker({
@@ -546,4 +547,91 @@ test("blocking during room provisioning prevents token issuance and still delete
   const timeout = Date.now() + 5000;
   while (!deleted() && Date.now() < timeout) await setTimeout(25);
   assert.ok(deleted());
+});
+
+test("buddies share availability, expire and accept immediate invites concurrently into LiveKit audio", async () => {
+  const [b1, b2] = await Promise.all([onboard("buddy1"), onboard("buddy2")]);
+  assert.deepEqual(b1.buddyAvailability, { available: false, until: null });
+
+  await Promise.all([
+    state(post("buddy1", "queue", { ...queueInput(b1.queueJoinVersion), allowRemote: true })),
+    state(post("buddy2", "queue", { ...queueInput(b2.queueJoinVersion), allowRemote: true })),
+  ]);
+  const initialMatch = (await state(api("buddy1", "state"))).activity.match;
+  const initialPath = `sessions/${initialMatch.id}`;
+  await Promise.all([
+    state(post("buddy1", `${initialPath}/accept`, { mode: "audio" })),
+    state(post("buddy2", `${initialPath}/accept`, { mode: "audio" })),
+  ]);
+  await state(post("buddy1", `${initialPath}/end`));
+
+  await success(post("buddy1", `${initialPath}/feedback`, { runItBack: true }), acknowledgedSchema);
+  assert.deepEqual(await buddies("buddy2"), []);
+  await success(post("buddy2", `${initialPath}/feedback`, { runItBack: true }), acknowledgedSchema);
+
+  const [b1Buddy] = await buddies("buddy1");
+  assert.ok(b1Buddy);
+  assert.deepEqual(b1Buddy.availability, { available: false, until: null });
+
+  await failure(post("buddy1", "invites", {
+    buddyId: b1Buddy.id, immediate: true, durationMinutes: 10, mode: "audio",
+  }), 409, "CONFLICT");
+
+  const availableState = await state(post("buddy2", "buddies/availability", { available: true }));
+  assert.equal(availableState.buddyAvailability.available, true);
+  assert.ok(availableState.buddyAvailability.until);
+
+  const visibleBuddy = (await buddies("buddy1"))[0];
+  assert.equal(visibleBuddy.availability.available, true);
+  assert.equal(visibleBuddy.availability.until, availableState.buddyAvailability.until);
+
+  const expiring = await success(post("buddy1", "invites", {
+    buddyId: b1Buddy.id, immediate: true, durationMinutes: 10, mode: "audio",
+  }), invitationSchema);
+  assert.equal(expiring.kind, "immediate");
+  assert.equal(expiring.status, "pending");
+
+  await setTimeout(1050);
+  await failure(post("buddy2", `invites/${expiring.id}/respond`, { response: "accept" }), 409, "CONFLICT");
+  await failure(post("buddy1", `invites/${expiring.id}/cancel`), 409, "CONFLICT");
+  const listedAfterExpiry = await invites("buddy1");
+  assert.equal(listedAfterExpiry.find(({ id }) => id === expiring.id)?.status, "expired");
+
+  const immediate = await success(post("buddy1", "invites", {
+    buddyId: b1Buddy.id, immediate: true, durationMinutes: 10, mode: "audio",
+  }), invitationSchema);
+  assert.notEqual(immediate.id, expiring.id);
+  assert.equal(immediate.status, "pending");
+  await failure(post("stranger", `invites/${immediate.id}/respond`, { response: "accept" }), 404, "NOT_FOUND");
+
+  const [accept1, accept2] = await Promise.all([
+    success(post("buddy2", `invites/${immediate.id}/respond`, { response: "accept" }), invitationSchema),
+    success(post("buddy2", `invites/${immediate.id}/respond`, { response: "accept" }), invitationSchema),
+  ]);
+  assert.equal(accept1.status, "accepted");
+  assert.deepEqual(accept1, accept2);
+  await failure(post("buddy2", `invites/${immediate.id}/respond`, { response: "decline" }), 409, "CONFLICT");
+
+  const [s1, s2] = await Promise.all([state(api("buddy1", "state")), state(api("buddy2", "state"))]);
+  assert.equal(s1.activity.status, "matched");
+  assert.equal(s2.activity.status, "matched");
+  assert.equal(s1.activity.match.id, s2.activity.match.id);
+  assert.deepEqual(s1.activity.match.availableModes, ["audio"]);
+  assert.deepEqual(s2.buddyAvailability, { available: false, until: null });
+  assert.deepEqual((await buddies("buddy1"))[0].availability, { available: false, until: null });
+  await failure(post("buddy2", "buddies/availability", { available: true }), 409, "CONFLICT");
+
+  const matchPath = `sessions/${s1.activity.match.id}`;
+  await state(post("buddy1", `${matchPath}/accept`, { mode: "audio" }));
+  const active = await state(post("buddy2", `${matchPath}/accept`, { mode: "audio" }));
+  assert.equal(active.activity.status, "active");
+  assert.equal(active.activity.session.mode, "audio");
+
+  const token = await success(post("buddy1", `${matchPath}/audio-token`), audioTokenSchema);
+  const claims = await verifier.verify(token.token);
+  assert.equal(claims.sub, b1.profile.id);
+  assert.equal(claims.video.room, token.roomName);
+
+  await state(post("buddy1", `${matchPath}/end`));
+  await failure(post("buddy1", `invites/${immediate.id}/start`), 409, "CONFLICT");
 });

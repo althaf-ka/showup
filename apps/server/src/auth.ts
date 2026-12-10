@@ -14,6 +14,8 @@ export type ServerBindings = Env & LiveKitEnv & {
   GYM_VISIT_DURATION_MINUTES?: string;
   SEARCH_LEASE_SECONDS?: string;
   MATCH_ACCEPT_SECONDS?: string;
+  BUDDY_AVAILABILITY_MINUTES?: string;
+  IMMEDIATE_INVITE_SECONDS?: string;
 };
 
 export type SessionEnv = {

@@ -19,7 +19,7 @@ export class ShowUpState extends DurableObject<ServerBindings> {
   private readonly sql = this.ctx.storage.sql;
   private readonly gyms: GymVisits;
   private readonly workouts: Workouts;
-  private readonly social = new Social(this.sql);
+  private readonly social: Social;
   private readonly liveKit: ReturnType<typeof getLiveKit>;
   private readonly roomCreations = new Map<string, Promise<Result<true>>>();
 
@@ -29,6 +29,11 @@ export class ShowUpState extends DurableObject<ServerBindings> {
     this.workouts = new Workouts(this.sql, this.gyms,
       positiveSetting(env.SEARCH_LEASE_SECONDS, 60) * 1000,
       positiveSetting(env.MATCH_ACCEPT_SECONDS, 30) * 1000,
+    );
+    this.social = new Social(
+      this.sql,
+      positiveSetting(env.BUDDY_AVAILABILITY_MINUTES, 30) * 60_000,
+      positiveSetting(env.IMMEDIATE_INVITE_SECONDS, 120) * 1000,
     );
     this.liveKit = getLiveKit(env);
     void ctx.blockConcurrencyWhile(async () => {
@@ -222,7 +227,19 @@ export class ShowUpState extends DurableObject<ServerBindings> {
   }
 
   listBuddies(clerkUserId: string) {
-    return this.withProfile(clerkUserId, (profile) => this.social.buddies(profile.id));
+    return this.withProfile(clerkUserId, (profile, now) => {
+      const busy = new Set(
+        this.sql.exec<{ user_id: string }>("SELECT user_id FROM reservations").toArray().map(({ user_id }) => user_id),
+      );
+      return this.social.buddies(profile.id, now, busy);
+    });
+  }
+
+  setBuddyAvailability(clerkUserId: string, available: boolean): Promise<Result<State>> {
+    return this.withProfile(clerkUserId, (profile, now) => {
+      const result = this.social.setAvailability(profile.id, available, !!this.workouts.reservation(profile.id), now);
+      return result === true ? this.state(profile, now) : result;
+    });
   }
 
   removeBuddy(clerkUserId: string, id: string) {
@@ -243,23 +260,58 @@ export class ShowUpState extends DurableObject<ServerBindings> {
   }
 
   listInvites(clerkUserId: string) {
-    return this.withProfile(clerkUserId, (profile) => this.social.invites(profile.id));
+    return this.withProfile(clerkUserId, (profile, now) => this.social.invites(profile.id, now));
   }
 
   proposeInvite(clerkUserId: string, input: InviteInput) {
     return this.withProfile(clerkUserId, (profile, now) => {
       if (!this.takeLimit(profile.id, "invite", 20, 3_600_000, now)) return "RATE_LIMITED";
-      return this.social.propose(profile.id, input, now);
+      const busy = new Set(
+        this.sql.exec<{ user_id: string }>("SELECT user_id FROM reservations").toArray().map(({ user_id }) => user_id),
+      );
+      const companionId = this.sql.exec<{ companionId: string }>(
+        "SELECT CASE WHEN a = ? THEN b ELSE a END AS companionId FROM buddies WHERE id = ? AND ? IN (a, b)",
+        profile.id, input.buddyId, profile.id,
+      ).toArray()[0]?.companionId;
+      return this.social.propose(profile.id, input, now, {
+        callerBusy: busy.has(profile.id),
+        companionBusy: companionId ? busy.has(companionId) : false,
+        isInviteSessionOpen: (inviteId) => this.hasInviteSession(inviteId, true),
+      });
     });
   }
 
   respondInvite(clerkUserId: string, id: string, input: RespondToInviteInput) {
-    return this.withProfile(clerkUserId, (profile, now) => this.social.respond(profile.id, id, input.response, now));
+    return this.withProfile(clerkUserId, (profile, now) => {
+      const existing = this.social.invites(profile.id, now).find((invite) => invite.id === id);
+      const result = this.social.respond(profile.id, id, input.response, now, (otherUserId) =>
+        !this.workouts.reservation(profile.id) &&
+        !this.workouts.reservation(otherUserId) &&
+        !this.hasInviteSession(id, false),
+      );
+      if (
+        typeof result !== "string" &&
+        result.kind === "immediate" &&
+        result.status === "accepted" &&
+        existing?.status === "pending"
+      ) {
+        const context = this.social.startContext(profile.id, id, now);
+        if (typeof context === "string") return context;
+        const started = this.workouts.startInvite(
+          profile.id, id, context.otherUserId, context.mode, context.durationMinutes, now,
+        );
+        if (started !== true) return started;
+      }
+      return result;
+    });
   }
 
   cancelInvite(clerkUserId: string, id: string) {
     return this.withProfile(clerkUserId, (profile, now) => {
-      const result = this.social.cancel(profile.id, id, now);
+      const hasStarted = this.sql.exec<{ id: string }>(
+        "SELECT id FROM sessions WHERE invite_id=? AND started_at IS NOT NULL", id,
+      ).toArray().length > 0;
+      const result = this.social.cancel(profile.id, id, now, hasStarted);
       if (typeof result !== "string") {
         const pending = this.sql.exec<{ id: string }>(
           "SELECT id FROM sessions WHERE invite_id=? AND started_at IS NULL AND ended_at IS NULL", id,
@@ -272,11 +324,18 @@ export class ShowUpState extends DurableObject<ServerBindings> {
 
   startInvite(clerkUserId: string, id: string): Promise<Result<State>> {
     return this.withProfile(clerkUserId, (profile, now) => {
-      const context = this.social.startContext(profile.id, id, now);
+      const context = this.social.startContext(profile.id, id, now, this.hasInviteSession(id, true));
       if (typeof context === "string") return context;
       const result = this.workouts.startInvite(profile.id, id, context.otherUserId, context.mode, context.durationMinutes, now);
       return result === true ? this.state(profile, now) : result;
     });
+  }
+
+  private hasInviteSession(inviteId: string, openOnly: boolean): boolean {
+    const query = openOnly
+      ? "SELECT id FROM sessions WHERE invite_id=? AND ended_at IS NULL"
+      : "SELECT id FROM sessions WHERE invite_id=?";
+    return this.sql.exec<{ id: string }>(query, inviteId).toArray().length > 0;
   }
 
   block(clerkUserId: string, target: string): Promise<Result<Acknowledged>> {
@@ -343,7 +402,7 @@ export class ShowUpState extends DurableObject<ServerBindings> {
     const serverTime = timestamp(now);
     if (!profile) return {
       onboardingRequired: true, profile: null, serverTime, activity: { status: "idle" },
-      gymVisit: null, gymCheckInVersion: null, queueJoinVersion: null, lastSession: null,
+      gymVisit: null, gymCheckInVersion: null, queueJoinVersion: null, lastSession: null, buddyAvailability: null,
     };
     const reservation = this.workouts.reservation(profile.id);
     const lastSession = this.workouts.lastSession(profile.id, now);
@@ -353,6 +412,7 @@ export class ShowUpState extends DurableObject<ServerBindings> {
       gymVisit: this.gyms.active(profile.id, now),
       gymCheckInVersion: this.gyms.checkInVersion(profile.id, profile.gymId, now),
       queueJoinVersion: reservation ? null : this.workouts.queueVersion(profile.id),
+      buddyAvailability: this.social.availability(profile.id, now, !!reservation),
     };
   }
 
@@ -378,6 +438,15 @@ export class ShowUpState extends DurableObject<ServerBindings> {
     return this.ctx.storage.transaction(async (transaction) => {
       const now = Date.now();
       this.workouts.expire(now);
+      this.social.expire(now);
+      this.sql.exec(
+        `UPDATE invitations SET status='expired'
+         WHERE status='accepted' AND expires_at<=?
+           AND NOT EXISTS (
+             SELECT 1 FROM sessions s WHERE s.invite_id=invitations.id AND (s.started_at IS NOT NULL OR s.ended_at IS NULL)
+           )`,
+        now,
+      );
       const result = apply(now);
       const { next } = this.sql.exec<{next: number | null}>(
         `SELECT MIN(at) AS next FROM (

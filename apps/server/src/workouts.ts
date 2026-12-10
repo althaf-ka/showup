@@ -216,8 +216,10 @@ export class Workouts {
   }
 
   startInvite(userId: string, inviteId: string, otherId: string, mode: Mode, duration: Duration, now: number): Result<true> {
-    const existing = this.sql.exec<{id: string}>("SELECT id FROM sessions WHERE invite_id=?", inviteId).toArray()[0];
-    if (existing) return true;
+    const existing = this.sql.exec<{ id: string; ended_at: number | null }>(
+      "SELECT id,ended_at FROM sessions WHERE invite_id=?", inviteId,
+    ).toArray()[0];
+    if (existing) return existing.ended_at === null ? true : "CONFLICT";
     if (this.reservation(userId) || this.reservation(otherId)) return "CONFLICT";
     const gym = this.userProfile(userId).gymId;
     const sameGym = gym !== null && this.userProfile(otherId).gymId === gym;
@@ -238,6 +240,7 @@ export class Workouts {
     );
     this.sql.exec("DELETE FROM reservations WHERE user_id IN (?,?)", a, b);
     this.sql.exec("INSERT INTO reservations(user_id,session_id) VALUES (?,?),(?,?)", a, id, b, id);
+    this.sql.exec("UPDATE users SET available_until=NULL WHERE id IN (?,?)", a, b);
     this.clearQueueVersion(a);
     this.clearQueueVersion(b);
   }

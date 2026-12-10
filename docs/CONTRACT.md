@@ -30,9 +30,10 @@
 | `POST /sessions/:id/audio-token` | — | `AudioToken` |
 | `POST /sessions/:id/feedback` | `{ runItBack: boolean }` | `Acknowledged` |
 | `GET /buddies` | — | `Buddy[]` |
+| `POST /buddies/availability` | `{ available: boolean }` | `State` |
 | `DELETE /buddies/:id` | — | `Acknowledged` |
 | `GET /invites` | — | `Invitation[]` |
-| `POST /invites` | `{ buddyId, startsAt, durationMinutes, mode }` | `Invitation` |
+| `POST /invites` | `{ buddyId, durationMinutes, mode, startsAt }` or `{ buddyId, durationMinutes, mode, immediate: true }` | `Invitation` |
 | `POST /invites/:id/respond` | `{ response: "accept" \| "decline" }` | `Invitation` |
 | `POST /invites/:id/cancel` | — | `Invitation` |
 | `POST /invites/:id/start` | — | `State` |
@@ -43,7 +44,7 @@
 
 | Type | Fields |
 | --- | --- |
-| `State` | `serverTime`, `onboardingRequired`, `profile`, `activity`, nullable `gymVisit`, `gymCheckInVersion`, `queueJoinVersion` and `lastSession`. Before onboarding, activity is idle and all five nullable fields, including profile, are null. |
+| `State` | `serverTime`, `onboardingRequired`, `profile`, `activity`, nullable `gymVisit`, `gymCheckInVersion`, `queueJoinVersion`, `lastSession` and `buddyAvailability` (`{ available, until }`). Before onboarding, activity is idle and all six nullable fields, including `profile` and `buddyAvailability`, are null. |
 | `Profile` | `id`, `displayName`, nullable `imageUrl`, `language`, nullable `gymId`. |
 | `GymVisit` | `id`, `gymId`, `checkedInAt`, `expiresAt`, `version`. |
 | Idle activity | `{ status: "idle" }`. |
@@ -54,8 +55,8 @@
 | `Match` | `id`, `companion`, `durationMinutes`, nullable `sharedLanguage` (a language both people indicated, when available), `sameGym` (shared non-null membership), `matchedAt`, `acceptBy`, `availableModes` and nullable `yourAcceptedMode` and `companionAcceptedMode`. |
 | `Session` | `Match` fields plus `mode`, `startedAt` and `scheduledEndAt`. Keeps the match ID. |
 | `AudioToken` | `url`, `roomName`, `token`, `expiresAt`. |
-| `Buddy` | Relationship `id`, `companion`, `connectedAt`. |
-| `Invitation` | Proposal fields plus `id`, `proposedBy` (ShowUp ID), `status` (`pending`, `accepted`, `declined`, `cancelled`) and `createdAt`. |
+| `Buddy` | Relationship `id`, `companion`, `connectedAt` and `availability` (`{ available, until }`). |
+| `Invitation` | `id`, `buddyId`, `proposedBy` (ShowUp ID), `kind` (`scheduled` or `immediate`), `startsAt`, `expiresAt`, `durationMinutes`, `mode`, `status` (`pending`, `accepted`, `declined`, `cancelled`, `expired`) and `createdAt`. |
 
 ### Onboarding and gym visits
 
@@ -75,8 +76,10 @@
 ### Feedback, invitations and safety
 
 - Within 24 hours of a started workout ending, either participant can submit their first Run It Back choice. Both choices and retries acknowledge identically. The only public result is a buddy connection after mutual yes. A relevant report or block suppresses buddy creation without exposing private decisions.
-- Only buddies can send invitations. Use a future UTC start and display it in the user's timezone. The proposal counts as the sender's confirmation. Only the recipient may accept or decline. The proposer may cancel a future pending or accepted plan. Repeating an identical proposal returns the existing invitation, including a terminal status. Reschedule by proposing a different time. Disconnecting or blocking removes access to that relationship's invitations.
-- Either buddy may explicitly open a pending match for an accepted invitation from five minutes before until fifteen minutes after the scheduled start. Both must be free, and both must explicitly accept the prescribed mode. One invitation allocates at most one match. In-person plans require shared membership and active shared visits at workout acceptance.
+- Users can explicitly share or clear workout availability via `POST /api/buddies/availability` (`available: boolean`). Sharing availability lasts 30 minutes by default (`BUDDY_AVAILABILITY_MINUTES`), rejects `available: true` with `409 CONFLICT` while searching, matched or active, and clears automatically when a session is created. Connected, non-blocked buddies see `availability: { available, until }` in `GET /buddies`, which reports `{ available: false, until: null }` whenever expired or while the buddy has an active search, match or session.
+- Only buddies can send invitations. Scheduled proposals use a future UTC `startsAt` (`expiresAt` equals `startsAt` while `pending`, and `startsAt + 15 minutes` when `accepted`). Immediate invitations pass `immediate: true` instead of `startsAt`, require the target buddy to have active shared availability and neither participant to have a live reservation, set `startsAt` to creation time, and expire after 2 minutes by default (`IMMEDIATE_INVITE_SECONDS`). At most one active immediate invitation is permitted per buddy pair; identical retries by the proposer return the active invitation.
+- The proposal counts as the sender's confirmation. Only the recipient may accept or decline. Repeating an identical scheduled proposal returns the existing invitation, including a terminal status. Reschedule by proposing a different time, or resend an immediate invite after a previous one declines, cancels or expires. The proposer may cancel a pending or accepted scheduled plan before `startsAt`, or an immediate invite before expiry and before the linked workout starts. Disconnecting or blocking removes access to that relationship's invitations.
+- Accepting an immediate invitation requires both buddies to be free and atomically opens the pending `Match` (using `POST /api/invites/:id/start` later returns that open match idempotently). For scheduled invitations, either buddy may explicitly open a pending match for an accepted plan from five minutes before until fifteen minutes after the scheduled start. Both participants must still explicitly accept the prescribed mode via `POST /api/sessions/:id/accept` before the session starts and LiveKit tokens are issued. One invitation allocates at most one match (`POST /api/invites/:id/start` returns `409 CONFLICT` once its session has ended). Pending or unstarted accepted invitations whose `expiresAt` has passed transition to `expired` and return `409 CONFLICT` on `respond`, `cancel` or `start`. In-person invitations are scheduling agreements, not verified physical attendance: they require shared membership on propose, accept and start, and active shared visits at workout acceptance.
 - Blocks prevent future pairing and audio credentials for the pair, end their pending or active workout and remove buddy and invitation access. The public terminal reason follows the ordinary decline or leave path. A report must identify the other participant of the named session or a current buddy when no session is supplied. Reasons are trimmed, nonempty and at most 500 characters. Reports have no user-facing read route.
 
 ## Errors and recovery
