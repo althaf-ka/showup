@@ -183,7 +183,7 @@ export type BuddyAvailability = z.infer<typeof buddyAvailabilitySchema>;
 
 export const buddySchema = z.object({
   id,
-  companion: companionSchema,
+  companion: companionSchema.extend({ imageUrl: profileSchema.shape.imageUrl.optional() }),
   connectedAt: utcTimestamp,
   availability: buddyAvailabilitySchema,
 });

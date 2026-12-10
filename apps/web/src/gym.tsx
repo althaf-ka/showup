@@ -48,7 +48,7 @@ export function GymVisitPanel({ client, state, clock, change, refresh, busy }: {
   }
 
   return (
-    <section className="gym-panel stack" aria-labelledby="gym-visit-title">
+    <section className="stack" aria-labelledby="gym-visit-title">
       <h2 id="gym-visit-title">Gym visit</h2>
       {!state.profile.gymId ? <p>Scan the QR at your gym to join its community.</p> : <>
         <p className="inline-status"><Icon as={Check} /> Gym community linked</p>

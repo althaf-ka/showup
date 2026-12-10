@@ -18,6 +18,7 @@ const origin = "http://127.0.0.1:5173";
 const clerkSecret = `sk_test_${"a".repeat(40)}`;
 const gymCode = "M2-Fixture-Gym";
 const otherGymCode = "M2-Fixture-Other";
+const aliceImageUrl = "https://images.example.com/alice.png";
 const liveKitHost = "showup-m2-livekit.invalid";
 const liveKitKey = "fixture-key";
 const liveKitSecret = "fixture-only-signing-material-12345";
@@ -57,7 +58,10 @@ async function mockUpstream(request) {
     if (url.pathname === "/v1/jwks") return Response.json({ keys: [jwk] });
     assert.match(url.pathname, /^\/v1\/users\/user_(alice|bob|stranger|visits|search|remote[123]|race[12]|fallback[12]|buddy[123])$/);
     const id = url.pathname.split("/").at(-1);
-    return Response.json({ object: "user", id, first_name: id.slice(5), has_image: false });
+    return Response.json({
+      object: "user", id, first_name: id.slice(5),
+      has_image: id === "user_alice", image_url: id === "user_alice" ? aliceImageUrl : "",
+    });
   }
 
   assert.equal(url.origin, `https://${liveKitHost}`);
@@ -286,6 +290,7 @@ test("two gym members complete an audio workout, connect, start an invite and bl
   assert.equal(forBob.activity.match.id, match.id);
   assert.equal(match.companion.id, bob.profile.id);
   assert.equal(forBob.activity.match.companion.id, alice.profile.id);
+  assert.equal(Object.hasOwn(forBob.activity.match.companion, "imageUrl"), false);
   assert.equal(match.sameGym, true);
   assert.deepEqual([...match.availableModes].sort(), ["audio", "in_person"]);
   const workout = `sessions/${match.id}`;
@@ -385,6 +390,8 @@ test("two gym members complete an audio workout, connect, start an invite and bl
   assert.equal(aliceBuddy.id, bobBuddy.id);
   assert.equal(aliceBuddy.companion.id, bob.profile.id);
   assert.equal(bobBuddy.companion.id, alice.profile.id);
+  assert.equal(aliceBuddy.companion.imageUrl, null);
+  assert.equal(bobBuddy.companion.imageUrl, aliceImageUrl);
   assert.deepEqual(await buddies("stranger"), []);
 
   const toCancel = await success(post("alice", "invites", {

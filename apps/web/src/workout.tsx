@@ -26,7 +26,6 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
     <main className="screen-body setup">
       <div className="screen-intro">
         <h1 tabIndex={-1}>Work out together</h1>
-        <p>Set the time and find someone to move with.</p>
       </div>
       <form className="stack form-stack" onSubmit={async (event) => {
         event.preventDefault();
