@@ -1,6 +1,6 @@
 # ShowUp handoff
 
-The Cloudflare demo uses the language chosen at sign-up. The Worker prioritizes a shared preferred language and can pair different language preferences once both searches have waited 20 seconds. Different workout lengths use the shorter choice. The match card shows the companion's preference when there is no known shared language. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
+The Cloudflare demo uses the language chosen at sign-up. The Worker prioritizes a shared preferred language on every search and can immediately pair available companions with different preferences. Different workout lengths use the shorter choice. The match card shows the companion's preference when there is no known shared language. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
 ## Running locally
 
@@ -29,8 +29,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 ## Next action
 
-`pnpm deploy:demo` published commit `4442db0` as version `b1781cb7-6f78-4b81-b233-901ba4f5c69c` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). Remote checks passed for the home page, QR deep link, the exact JavaScript bundle with automatic search widening, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo. Separate buddy and invitation changes were outside this release.
+`pnpm deploy:demo` published commit `602c085` as version `cb37adae-c6f7-418e-a379-c1eb82d6b8ef` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). Remote checks passed for the home page, QR deep link, the exact JavaScript bundle, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo. Separate buddy and invitation changes were outside this release.
 
-The next release ranks language preferences on each search with no language timer. A second eligible search can receive a match immediately. `pnpm typecheck`, all 56 tests in `pnpm -r run test`, and `pnpm deploy:demo --dry-run` passed with the matchmaking changes isolated from other work. This change has yet to be deployed.
-
-The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. After deploying the ranking change, search from two accounts with different preferred languages and durations and enable remote matches on both if they do not share an active gym visit. Verify that the second search receives a match immediately and that both phones show the shorter duration and the other person's preferred language before acceptance.
+The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Search from two accounts with different preferred languages and durations and enable remote matches on both if they do not share an active gym visit. Verify that the second search receives a match immediately and that both phones show the shorter duration and the other person's preferred language before acceptance.
