@@ -56,6 +56,19 @@ test("widens language only after each user who needs their fallback has waited",
   assert.equal(chooseMatch(caller, [hindi, preferred], now)?.candidate, preferred);
 });
 
+test("automatically pairs different preferences after both waits and still prefers the same language", () => {
+  const caller = member("caller", { queuedAt: now - languageFallbackDelayMs });
+  const hindi = member("hindi", { language: "hi", durationMinutes: 10, queuedAt: caller.queuedAt - 1 });
+  const preferred = member("preferred", { gymId: "gym-b" });
+
+  assert.equal(chooseMatch(caller, [hindi], now - 1), null);
+  assert.equal(chooseMatch(hindi, [caller], now - 1), null);
+  assert.equal(chooseMatch(caller, [hindi], now)?.sharedLanguage, null);
+  assert.equal(chooseMatch(hindi, [caller], now)?.durationMinutes, 10);
+  assert.equal(chooseMatch(caller, [hindi, preferred], now)?.candidate, preferred);
+  assert.equal(chooseMatch(caller, [{ ...hindi, allowRemote: false }], now), null);
+});
+
 test("prefers a shared active visit, then shared membership, then remote", () => {
   const caller = checkedIn("caller");
   const remote = member("remote", { gymId: "gym-b", queuedAt: now - 30 });

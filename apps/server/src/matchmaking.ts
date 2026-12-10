@@ -14,17 +14,14 @@ export type MatchCandidate = {
 
 type Match = {
   candidate: MatchCandidate;
-  sharedLanguage: string;
+  sharedLanguage: string | null;
   durationMinutes: MatchCandidate["durationMinutes"];
   sameGym: boolean;
   availableModes: ("audio" | "in_person")[];
 };
 
-function searchLanguages(member: MatchCandidate, now: number): string[] {
-  const primary = workoutLanguageName(member.language);
-  return now - member.queuedAt >= languageFallbackDelayMs
-    ? [primary, ...(member.fallbackLanguages ?? [])]
-    : [primary];
+function searchLanguages(member: MatchCandidate, primary: string, widened: boolean): string[] {
+  return widened ? [primary, ...(member.fallbackLanguages ?? [])] : [primary];
 }
 
 function hasActiveVisit(candidate: MatchCandidate, now: number): boolean {
@@ -42,7 +39,9 @@ export function chooseMatch(
   now: number,
 ): Match | null {
   const callerHasActiveVisit = hasActiveVisit(caller, now);
-  const callerLanguages = searchLanguages(caller, now);
+  const callerLanguage = workoutLanguageName(caller.language);
+  const callerWidened = now - caller.queuedAt >= languageFallbackDelayMs;
+  const callerLanguages = searchLanguages(caller, callerLanguage, callerWidened);
   let bestMatch: Match | null = null;
   let bestPriority = Infinity;
 
@@ -54,13 +53,16 @@ export function chooseMatch(
       continue;
     }
 
-    const candidateLanguages = searchLanguages(candidate, now);
-    const sharedLanguage = callerLanguages.find((language) => candidateLanguages.includes(language));
-    if (!sharedLanguage) continue;
+    const candidateLanguage = workoutLanguageName(candidate.language);
+    const candidateWidened = now - candidate.queuedAt >= languageFallbackDelayMs;
+    const candidateLanguages = searchLanguages(candidate, candidateLanguage, candidateWidened);
+    const sharedLanguage = callerLanguages.find((language) => candidateLanguages.includes(language)) ?? null;
+    if (sharedLanguage === null && !(callerWidened && candidateWidened)) continue;
 
-    const primaryLanguage = sharedLanguage === callerLanguages[0] && sharedLanguage === candidateLanguages[0];
+    const primaryLanguage = callerLanguage === candidateLanguage;
     const gymPriority = sharedVisit ? 0 : sameGym ? 1 : 2;
-    const priority = (primaryLanguage ? 0 : 3) + gymPriority;
+    const languagePriority = primaryLanguage ? 0 : sharedLanguage !== null ? 1 : 2;
+    const priority = languagePriority * 3 + gymPriority;
     if (bestMatch) {
       const durationOrder = Number(caller.durationMinutes === bestMatch.candidate.durationMinutes) -
         Number(caller.durationMinutes === candidate.durationMinutes);

@@ -493,17 +493,15 @@ test("three concurrent remote searches reserve only one eligible pair", async ()
   assert.equal((await state(api("remote3", "state"))).activity.reason, "declined");
 });
 
-test("a renewed search can match on an alternate language and a shorter workout", { timeout: 30_000 }, async () => {
+test("searches with different language preferences pair automatically on renewal", { timeout: 30_000 }, async () => {
   const actors = ["fallback1", "fallback2"];
   const profiles = await Promise.all([onboard(actors[0], "Hindi"), onboard(actors[1], "English")]);
   const searches = await Promise.all(actors.map((actor, index) => state(post(actor, "queue", {
     joinVersion: profiles[index].queueJoinVersion,
     allowRemote: true,
     durationMinutes: index === 0 ? 10 : 20,
-    ...(index === 0 ? { fallbackLanguages: ["English"] } : {}),
   }))));
   assert.deepEqual(searches.map(({ activity }) => activity.status), ["searching", "searching"]);
-  assert.deepEqual(searches[0].activity.queue.fallbackLanguages, ["English"]);
 
   const deadline = Date.parse(searches[0].activity.queuedAt) + languageFallbackDelayMs + 3000;
   let current = searches[0];
@@ -519,9 +517,11 @@ test("a renewed search can match on an alternate language and a shorter workout"
   assert.deepEqual([current.activity.status, other.activity.status], ["matched", "matched"]);
   assert.equal(current.activity.match.id, other.activity.match.id);
   for (const { activity: { match } } of [current, other]) {
-    assert.equal(match.sharedLanguage, "English");
+    assert.equal(match.sharedLanguage, null);
     assert.equal(match.durationMinutes, 10);
   }
+  assert.equal(current.activity.match.companion.language, "English");
+  assert.equal(other.activity.match.companion.language, "Hindi");
   const session = `sessions/${current.activity.match.id}`;
   await state(post(actors[0], `${session}/accept`, { mode: "audio" }));
   const started = await state(post(actors[1], `${session}/accept`, { mode: "audio" }));

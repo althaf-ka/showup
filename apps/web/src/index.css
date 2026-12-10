@@ -204,8 +204,6 @@ svg { flex-shrink: 0; }
   transform: translateY(-1px) rotate(-45deg);
 }
 .remote-setting .support { max-width: 46ch; padding-inline-start: calc(1.125rem + var(--space-3)); }
-.language-options summary { cursor: pointer; }
-.language-options fieldset { margin-block-start: var(--space-3); }
 .check-field:has(input:focus-visible), .choice:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 3px; }
 .check-field input:focus-visible, .choice input:focus-visible { outline: none; }
 .choice {

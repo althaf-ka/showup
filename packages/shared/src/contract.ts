@@ -77,6 +77,7 @@ export type GymVisit = z.infer<typeof gymVisitSchema>;
 export const queueInputSchema = z.strictObject({
   durationMinutes,
   allowRemote: z.boolean(),
+  // Existing clients may still send selected languages. New clients widen automatically.
   fallbackLanguages: z.array(z.enum(workoutLanguages)).max(workoutLanguages.length).optional(),
 });
 export type QueueInput = z.infer<typeof queueInputSchema>;

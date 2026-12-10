@@ -2,6 +2,8 @@
 
 The Cloudflare demo implements the approved matching fallback. Choose other languages before starting a search. The Worker includes them after 20 seconds, can pair different durations at the shorter length and returns the shared language and duration for both users to review before accepting. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
+The pending matchmaking update uses the language chosen at sign-up and removes the language controls from workout setup. The Worker can pair different language preferences once both searches have waited 20 seconds and still prioritizes a shared preferred language. The match card shows the companion's preference when there is no known shared language.
+
 ## Running locally
 
 - Run `pnpm dev`. Copy [the frontend example](../apps/web/.env.example) to `apps/web/.env.local` and set its Clerk publishable key. Configure [the Worker variables](BACKEND-HANDOFF.md#worker-configuration) for the same Clerk instance, gym codes, and LiveKit Cloud sandbox. Enable Google as the only Clerk sign-in method and authorize `http://127.0.0.1:5173`.
@@ -31,4 +33,6 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 `pnpm deploy:demo` published commit `c6329e7` as version `190576bf-ba06-48bf-a1b9-a25182acddc1` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). Remote checks passed for the home page, QR deep link, the exact built JavaScript containing the new language control, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo.
 
-The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Include a pair with different preferred languages and durations. On one phone, select the other user's preferred language under **Other languages I can speak**. Verify that the pair matches after the fallback delay and that both phones show the same language and shorter duration.
+For the pending update, `pnpm typecheck`, `pnpm -r run test` (all 56 tests), and `pnpm deploy:demo --dry-run` passed on the committed baseline with only the matchmaking changes applied. Shared-workspace checks during development encountered separate in-progress buddy and invitation changes. The pending matchmaking update has not been deployed.
+
+After the next deployment, run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones. Search from two accounts with different preferred languages and durations and enable remote matches on both if they do not share an active gym visit. Verify automatic pairing after the wait, the shorter duration on both phones, and the other person's preferred language before acceptance.

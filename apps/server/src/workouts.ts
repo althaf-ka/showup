@@ -227,7 +227,7 @@ export class Workouts {
   }
 
   private createSession(a: string, b: string, duration: Duration, sameGym: boolean, shared: boolean,
-    remote: boolean, now: number, details: { inviteId: string; mode: Mode } | { sharedLanguage: string }) {
+    remote: boolean, now: number, details: { inviteId: string; mode: Mode } | { sharedLanguage: string | null }) {
     const id = crypto.randomUUID();
     const invite = "inviteId" in details ? details : null;
     this.sql.exec(

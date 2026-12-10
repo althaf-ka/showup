@@ -1,6 +1,6 @@
 import { ArrowRight, Clock3, Globe, Repeat2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { languageFallbackDelayMs, workoutLanguageName, workoutLanguages } from "@showup/shared";
+import { languageFallbackDelayMs, workoutLanguageName } from "@showup/shared";
 import type { AcceptSessionInput, Activity, EndedActivity, Match, QueueInput, State } from "@showup/shared";
 import { errorMessage } from "./api";
 import type { ShowUpClient } from "./api";
@@ -17,7 +17,7 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
   client: ShowUpClient; state: WorkoutState; clock: ServerClock; change: StateChange; busy: boolean;
   refresh: () => Promise<void>; note: string; queue: QueueInput; setQueue: (queue: QueueInput) => void;
 }) {
-  const { durationMinutes, allowRemote, fallbackLanguages = [] } = queue;
+  const { durationMinutes, allowRemote } = queue;
   const preferredLanguage = workoutLanguageName(state.profile.language);
   const [error, setError] = useState("");
   const joinVersion = state.queueJoinVersion;
@@ -40,23 +40,6 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
         }
       }}>
         <DurationPicker value={durationMinutes} onChange={(durationMinutes) => setQueue({ ...queue, durationMinutes })} />
-        <details className="language-options">
-          <summary>Other languages I can speak{fallbackLanguages.length ? ` (${fallbackLanguages.length})` : ""}</summary>
-          <fieldset className="stack" aria-label="Other workout languages" aria-describedby="language-help">
-            <p className="support" id="language-help">We’ll try {preferredLanguage} first, then include your picks after a short wait.</p>
-            {workoutLanguages.filter((language) => language !== preferredLanguage).map((language) => (
-              <label className="check-field" key={language}>
-                <input type="checkbox" checked={fallbackLanguages.includes(language)} onChange={(event) => setQueue({
-                  ...queue,
-                  fallbackLanguages: event.target.checked
-                    ? [...fallbackLanguages, language]
-                    : fallbackLanguages.filter((selected) => selected !== language),
-                })} />
-                <span>{language}</span>
-              </label>
-            ))}
-          </fieldset>
-        </details>
         <div className="remote-setting">
           <label className="check-field">
             <input type="checkbox" checked={allowRemote} onChange={(event) => setQueue({ ...queue, allowRemote: event.target.checked })} aria-describedby="remote-help" />
@@ -64,7 +47,8 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
           </label>
           <p className="support" id="remote-help">Outside a shared gym visit, both people need to allow remote matches.</p>
         </div>
-        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion}>Find a companion <Icon as={ArrowRight} /></Button>
+        <p className="support" id="search-language">We’ll look for companions who prefer {preferredLanguage} first, then include people with other preferences.</p>
+        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion} aria-describedby="search-language">Find a companion <Icon as={ArrowRight} /></Button>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
       <p className="notice" role="status">{note}</p>
@@ -113,8 +97,7 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
 
   const now = useServerNow(clock);
   const expired = now >= Date.parse(activity.expiresAt);
-  const fallbackLanguages = activity.queue.fallbackLanguages ?? [];
-  const widened = fallbackLanguages.length > 0 && now - Date.parse(activity.queuedAt) >= languageFallbackDelayMs;
+  const widened = now - Date.parse(activity.queuedAt) >= languageFallbackDelayMs;
 
   useEffect(() => {
     if (expired) void refresh();
@@ -142,7 +125,7 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       <div className="screen-intro">
         <h1 tabIndex={-1}>Finding a companion</h1>
         <p role="status">{stale ? "Reconnecting to match updates…" : expired ? "Checking search status…"
-          : widened ? `Also looking for companions who speak ${fallbackLanguages.join(", ")}.`
+          : widened ? "Still looking. Your search now includes other language preferences."
           : "Looking for someone who shares your preferred language."}</p>
       </div>
       <dl className="details">
@@ -191,7 +174,7 @@ export function MatchScreen({ match, clock, client, change, refresh, busy }: {
       </div>
       <div className="match-details">
         <Identity person={match.companion} />
-        <p>{workoutLanguageName(match.sharedLanguage ?? match.companion.language)} · {match.durationMinutes} min</p>
+        <p>{match.sharedLanguage ?? `Prefers ${workoutLanguageName(match.companion.language)}`} · {match.durationMinutes} min</p>
         {match.sameGym && <p>Shared gym community</p>}
         {match.companionAcceptedMode && <p>Companion chose {match.companionAcceptedMode === "audio" ? "audio" : "in person"}.</p>}
       </div>
