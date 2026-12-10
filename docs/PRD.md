@@ -6,7 +6,7 @@ Cardio can feel repetitive, approaching unfamiliar gym members can be awkward, a
 
 ## Core journey
 
-1. Join with a display name, language, adult confirmation and optional gym community code.
+1. Sign in with Google through Clerk. ShowUp uses Clerk's sign-in flow. After sign-in, check the user's state and show onboarding if needed. Onboarding asks for a language preference, adult confirmation and an optional gym community code.
 2. Choose 10, 15 or 20 minutes and decide whether remote company is acceptable.
 3. Match on a common language and duration. Prioritize people in the same gym community and allow remote matches only when both opt in. Let users cancel or continue solo.
 4. Both accept the match before beginning. Provide an audio-only session with a shared timer and mute, leave, block and report controls. If both agree and are physically at the same gym, they may meet in person.
@@ -15,7 +15,7 @@ Cardio can feel repetitive, approaching unfamiliar gym members can be awkward, a
 
 ## Scope
 
-- **P0 for the demo:** Guest onboarding, gym membership, matching, audio, session lifecycle, safety controls, mutual Run It Back, buddies and next-workout proposals and acceptance.
+- **P0 for the demo:** Google sign-in, onboarding, gym membership, matching, audio, session lifecycle, safety controls, mutual Run It Back, buddies and next-workout proposals and acceptance.
 - **P1 after P0:** Lock In (flexible shared weekly workout goals), personal progress, Hype reactions and optional static conversation starters. These work without AI.
 - **Out of scope:** Full chat, feeds, swiping, XP, Gym Bonds, leaderboards, workout planning, GPS, wearables, treadmill integration, AI coaching and gym management.
 
@@ -28,6 +28,6 @@ Cardio can feel repetitive, approaching unfamiliar gym members can be awkward, a
 
 ## Demo acceptance
 
-- Two real phones join the same gym community, match, accept, establish two-way audio, end a short demo session, mutually connect and confirm a future workout.
+- On two real phones, users sign in with Google, complete onboarding, join the same gym community, match, accept, establish two-way audio, end a short demo session, mutually connect and confirm a future workout.
 - A unilateral Run It Back produces no connection. A blocked pair cannot rematch.
 - Clearly label any mock behavior shown in the demo.

@@ -11,7 +11,9 @@
 
 ## Decisions and changed interfaces
 
-- The workspace started empty and without Git metadata. No prior contract was available locally, so the shared contract is a fresh draft. It proposes guest bearer credentials, participant-scoped activity, explicit session mode consent and private feedback acknowledgments.
+- Use Clerk on the React frontend with Google as the sole sign-in method. Use Clerk's sign-in flow without custom login or registration screens.
+- After sign-in, call `GET /api/state` to determine whether onboarding is required. Onboarding collects a language preference, adult confirmation and an optional gym code. Send the Clerk session token as `Authorization: Bearer <token>` on authenticated API requests.
+- The existing draft and shared schemas still contain guest authentication. The revised contract and backend handoff will specify the exact onboarding and state response types.
 - Keep one SQLite-backed Durable Object, REST polling, and LiveKit Cloud as the planned backend direction. Add TanStack Query in the web app when integrating data. Introduce a separately labeled mock adapter only when the frontend needs it.
 - The Worker compatibility date is `2026-12-10`, the UTC setup date. Local development uses fixed loopback ports and a same-origin proxy.
 
@@ -27,13 +29,14 @@
 | `pnpm dev` and `pnpm dev:server` with `pnpm dev:web` | Both startup modes served the landing HTML and app module. HTTP checks returned 200 and the exact health payload directly on port 8787 and through Vite on port 5173. `GET /api/state` returned the JSON 404 through Vite. |
 | Inline Node schema assertions | Passed for the health envelope, activity discriminator, duration, adult confirmation, private feedback input shape and UTC invitations. |
 | Local Markdown link check | Passed for the README, agent instructions and all three project docs. |
+| Clerk documentation revision | `git diff --check` and the local Markdown link check passed. |
 
 ## Pending work by owner
 
 | Owner | First task after joint approval |
 | --- | --- |
-| Developer 1 | Implement guest creation and guest-owned state in the SQLite-backed Durable Object, with API tests. |
-| Developer 2 | Build mobile guest onboarding against a clearly labeled typed mock adapter, then connect it to the guest API. |
+| Developer 1 | Implement Clerk token verification and authenticated onboarding and state in the SQLite-backed Durable Object once the revised contract is approved. |
+| Developer 2 | Integrate Clerk Google sign-in in React and use the approved state contract to prompt for onboarding. |
 | Both | Review and approve the draft first. Use the scaffold commit on `main` as the baseline for the backend and frontend branches. |
 
-No local development blocker remains. Joint contract approval is pending. The two-phone product demo belongs to the feature milestone.
+No local development blocker remains. The authentication contract revision and joint approval are pending. The two-phone product demo belongs to the feature milestone.

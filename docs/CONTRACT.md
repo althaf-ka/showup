@@ -2,6 +2,8 @@
 
 **Pending joint approval.** Both developers must approve this draft before feature implementation. The scaffold serves `GET /api/health`. The remaining routes below describe the proposed interface. The browser and Worker share types and validation schemas from `@showup/shared` in [contract.ts](../packages/shared/src/contract.ts).
 
+**Authentication revision pending.** Clerk with Google-only sign-in supersedes the guest authentication draft below. The frontend will send a Clerk session token as `Authorization: Bearer <token>` and call `GET /api/state` after sign-in to determine whether onboarding is required. Await the revised request and response types and shared schemas before implementing the affected routes.
+
 ## Conventions
 
 - All paths are under `/api`. Success uses `{ data: T }`. Failure uses `{ error: { code: string, message: string } }` and an appropriate HTTP error status. The code is stable for clients and the message is safe to display. The draft uses `INVALID_INPUT` (400), `UNAUTHORIZED` (401), `NOT_FOUND` (404) and `CONFLICT` (409) for the corresponding cases.

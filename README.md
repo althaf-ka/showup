@@ -31,6 +31,10 @@ pnpm build
 
 Type checking generates the Worker declarations locally. The build bundles the web app and performs a Worker dry run. Both apps write local output under their own `dist/` directories.
 
+## Planned authentication
+
+The React app will use Clerk for Google-only sign-in, with no custom login or registration screens. After sign-in, the app will call `GET /api/state` to check whether onboarding is needed. Onboarding collects a language preference, adult confirmation and an optional gym code. The frontend will send the Clerk session token as `Authorization: Bearer <token>` on authenticated API requests.
+
 ## Environment
 
 The current setup runs without environment variables or credentials. At the audio milestone, Developer 1 can copy [the server environment example](apps/server/.dev.vars.example) to `apps/server/.dev.vars` and set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`. Keep those values on the server and out of Vite variables and version control.
