@@ -24,7 +24,6 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
     <main className="screen-body setup">
       <div className="screen-intro">
         <h1 tabIndex={-1}>Work out together</h1>
-        <p>Set the time and find someone to move with.</p>
       </div>
       <form className="stack form-stack" onSubmit={async (event) => {
         event.preventDefault();
@@ -43,7 +42,7 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
             <input type="checkbox" checked={allowRemote} onChange={(event) => setQueue({ ...queue, allowRemote: event.target.checked })} aria-describedby="remote-help" />
             <span>Allow remote matches</span>
           </label>
-          <p className="support" id="remote-help">We match by language and duration. A shared gym visit comes first. Other matches require both people to opt in remotely.</p>
+          <p className="support" id="remote-help">Both people must opt in.</p>
         </div>
         <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion}>Find a companion <Icon as={ArrowRight} /></Button>
         {error && <ErrorText>{error}</ErrorText>}

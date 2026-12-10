@@ -7,7 +7,7 @@
 - All paths are under `/api`. Success is HTTP 200 with `{ data: T }`. Failure is `{ error: { code: string, message: string } }`. `Acknowledged` is `{ ok: true }`.
 - Health is public. Every other route requires a current Clerk session token in `Authorization: Bearer <token>` and uses `Cache-Control: no-store`. The server resolves the acting user from Clerk. Access to workouts, buddies and invitations is participant-scoped.
 - Send strict JSON objects for routes with a body. IDs and versions are opaque. Server timestamps are UTC ISO 8601 ending in `Z`. Duration is 10, 15 or 20 minutes. A session mode is `audio` or `in_person`.
-- The API keeps Clerk IDs, email addresses, gym codes, adult confirmations, individual feedback and reports private. Companion payloads contain only `id`, `displayName` and `language`. A gym visit is self-reported presence and expires at the server deadline.
+- The API keeps Clerk IDs, email addresses, gym codes, adult confirmations, individual feedback and reports private. Match and session companion payloads contain `id`, `displayName` and `language`. The confirmed buddy list also includes each buddy's saved photo URL. A gym visit is self-reported presence and expires at the server deadline.
 
 ## Routes
 
@@ -54,7 +54,7 @@
 | `Match` | `id`, `companion`, `durationMinutes`, `sameGym` (shared non-null membership), `matchedAt`, `acceptBy`, `availableModes` and nullable `yourAcceptedMode` and `companionAcceptedMode`. |
 | `Session` | `Match` fields plus `mode`, `startedAt` and `scheduledEndAt`. Keeps the match ID. |
 | `AudioToken` | `url`, `roomName`, `token`, `expiresAt`. |
-| `Buddy` | Relationship `id`, `companion`, `connectedAt`. |
+| `Buddy` | Relationship `id`, `companion`, `connectedAt`. The companion has `id`, `displayName`, `language` and nullable `imageUrl` from their saved Clerk profile. Clients accept an omitted `imageUrl` for older server responses. |
 | `Invitation` | Proposal fields plus `id`, `proposedBy` (ShowUp ID), `status` (`pending`, `accepted`, `declined`, `cancelled`) and `createdAt`. |
 
 ### Onboarding and gym visits

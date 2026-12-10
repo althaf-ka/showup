@@ -27,6 +27,7 @@ The frontend integrates the jointly approved core MVP. The current backend revis
 | `git diff --check` and local Markdown links | Passed. |
 | Google sign-in UI | Chromium with a Clerk test adapter verified the welcome screen during delayed initialization, direct Google OAuth initiation, retry after an OAuth start error, gym QR return to onboarding, and rejection of external callback destinations. Live Google sign-in still needs verification. |
 | Clerk profile photo | Chromium with Clerk fixtures and the local Worker verified the signed-in header, the user's workout tile, and initials for missing or failed images. `pnpm typecheck` and `pnpm deploy:demo --dry-run` passed. |
+| Buddy photos and layout | Chromium with Clerk fixtures and the local Worker verified the shorter copy, the saved photo after mutual Run It Back, and initials for a buddy without a photo. Checked the dividers and controls at mobile and desktop sizes. `pnpm typecheck`, all 53 tests, 26 Hono CLI expectations and `pnpm deploy:demo --dry-run` passed. |
 
 The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed Clerk fixtures and mocked Clerk and LiveKit HTTP. It runs the production Hono Worker, SQLite Durable Object and LiveKit signing code. The [alarm test](../apps/server/test/session-alarm.test.mjs) accelerates the stored deadline in an isolated test fixture and observes cleanup with no client request, then retries a provider failure after a Worker restart.
 
@@ -34,4 +35,4 @@ The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed
 
 The web app and API share the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). The deployed version is `5cd16203-3213-40ce-9e33-6c1df7daaf6d`. The home page, built JavaScript, QR deep link, API health, signed-out state and API 404 passed remote HTTP checks. The Clerk key pair was verified against the configured development instance.
 
-Run the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones to confirm Google sign-in, audio, cleanup and stale-token rejection before demo sign-off.
+After deploying the buddy photo and layout changes, verify buddy photos during the [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two phones, along with Google sign-in, audio, cleanup and stale-token rejection.

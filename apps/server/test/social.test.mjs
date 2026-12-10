@@ -14,7 +14,7 @@ function fixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`
-    CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT, language TEXT, gym_id TEXT);
+    CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT, language TEXT, gym_id TEXT, image_url TEXT);
     CREATE TABLE blocks (
       blocker_id TEXT, blocked_id TEXT, PRIMARY KEY (blocker_id, blocked_id)
     );
@@ -31,8 +31,8 @@ function fixture(t) {
       status TEXT, created_at INTEGER
     );
     INSERT INTO users VALUES
-      ('amy', 'Amy', 'en', 'pilot'), ('zoe', 'Zoe', 'en', 'pilot'),
-      ('lee', 'Lee', 'fr', NULL), ('sam', 'Sam', 'en', NULL);
+      ('amy', 'Amy', 'en', 'pilot', NULL), ('zoe', 'Zoe', 'en', 'pilot', 'https://images.example.com/zoe.png'),
+      ('lee', 'Lee', 'fr', NULL, NULL), ('sam', 'Sam', 'en', NULL, NULL);
   `);
   const sql = {
     exec(query, ...params) {
@@ -74,11 +74,11 @@ test("mutual yes creates one canonical buddy and old feedback cannot restore it"
   const id = connect(social);
   assert.deepEqual(social.buddies("amy"), [{
     id,
-    companion: { id: "zoe", displayName: "Zoe", language: "en" },
+    companion: { id: "zoe", displayName: "Zoe", language: "en", imageUrl: "https://images.example.com/zoe.png" },
     connectedAt: iso(now),
   }]);
   assert.deepEqual(social.buddies("zoe")[0].companion, {
-    id: "amy", displayName: "Amy", language: "en",
+    id: "amy", displayName: "Amy", language: "en", imageUrl: null,
   });
   assert.deepEqual(social.buddies("lee"), []);
   const otherSession = { ...session, id: "another", a: "amy", b: "zoe" };

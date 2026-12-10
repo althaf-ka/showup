@@ -67,7 +67,6 @@ svg { flex-shrink: 0; }
   flex-wrap: wrap;
   min-height: 4.75rem;
   padding-block: var(--space-4);
-  border-bottom: 1px solid var(--color-outline);
 }
 
 .wordmark { font: 700 2rem/1 var(--font-display); letter-spacing: -0.015em; }
@@ -111,7 +110,6 @@ svg { flex-shrink: 0; }
 .welcome-action .support { text-align: center; }
 .welcome-action .button { justify-content: space-between; padding-inline: var(--space-5); }
 
-.gym-panel { border-top: 1px solid var(--color-outline); padding-top: var(--space-6); }
 .visit-time { display: flex; align-items: center; gap: var(--space-2); }
 
 .screen-body { display: grid; align-content: start; gap: var(--space-8); padding-block: var(--space-10); }
@@ -231,14 +229,12 @@ svg { flex-shrink: 0; }
 .duration-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-bottom: 1px solid var(--color-outline);
 }
 .duration-option {
   position: relative;
   display: grid;
   place-items: center;
   min-height: max(44px, 2.75rem);
-  margin-block-end: -1px;
   padding: var(--space-2) var(--space-1);
   border-bottom: 3px solid transparent;
   color: var(--color-text-secondary);
@@ -284,11 +280,11 @@ svg { flex-shrink: 0; }
 }
 .idle-nav button[aria-current] { color: var(--color-action); border-bottom-color: var(--color-action); }
 
-.details { border-top: 1px solid var(--color-outline); }
-.details > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-4); border-bottom: 1px solid var(--color-outline); }
+.details > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-3); }
+.details > div + div { border-top: 1px solid var(--color-outline); }
 .details dt { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text-secondary); }
 .details dd { font-weight: 600; }
-.match-details { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6); border-block: 1px solid var(--color-outline); text-align: center; }
+.match-details { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
 .identity { display: grid; justify-items: center; align-content: start; gap: var(--space-2); min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .avatar {
   display: grid;
@@ -329,14 +325,16 @@ svg { flex-shrink: 0; }
 .session-controls { display: grid; gap: var(--space-3); border-top: 1px solid var(--color-outline); padding-block: var(--space-4); }
 .session-controls .support { text-align: center; }
 
-.empty-state { border-block: 1px solid var(--color-outline); padding-block: var(--space-6); }
 .empty-state > svg { color: var(--color-text-secondary); }
-.buddy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-6); padding-block: var(--space-6); border-block: 1px solid var(--color-outline); }
-.buddy-row .avatar { width: 3.5rem; }
+.buddy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-6); }
+.buddy-row + .buddy-row { margin-block-start: var(--space-5); padding-block-start: var(--space-5); border-top: 1px solid var(--color-outline); }
+.buddy-row .identity { display: flex; align-items: center; gap: var(--space-3); text-align: start; }
+.buddy-row .avatar { flex: none; inline-size: 3.5rem; }
 .buddy-actions { display: grid; gap: var(--space-2); }
 .invitations { gap: var(--space-4); }
 .plan-list { list-style: none; }
-.plan { display: grid; gap: var(--space-2); padding-block: var(--space-4); border-top: 1px solid var(--color-outline); overflow-wrap: anywhere; }
+.plan { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.plan + .plan { margin-block-start: var(--space-4); padding-block-start: var(--space-4); border-top: 1px solid var(--color-outline); }
 .plan p { font-size: 0.875rem; }
 .placeholder { display: grid; gap: var(--space-4); }
 .placeholder div { min-height: 3rem; background: var(--color-surface); border-radius: var(--radius-control); }

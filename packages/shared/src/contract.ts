@@ -158,7 +158,7 @@ export type FeedbackInput = z.infer<typeof feedbackInputSchema>;
 
 export const buddySchema = z.object({
   id,
-  companion: companionSchema,
+  companion: companionSchema.extend({ imageUrl: profileSchema.shape.imageUrl.optional() }),
   connectedAt: utcTimestamp,
 });
 export type Buddy = z.infer<typeof buddySchema>;

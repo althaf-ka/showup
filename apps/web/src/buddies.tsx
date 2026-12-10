@@ -130,7 +130,7 @@ export function Buddies({ client, profileId, clock, find, change }: {
 
   return (
     <main className="screen-body">
-      <div className="screen-intro"><h1 tabIndex={-1}>Buddies</h1><p>Make a plan for your next shared workout.</p></div>
+      <div className="screen-intro"><h1 tabIndex={-1}>Buddies</h1></div>
       {error && <div className="stack">
         <ErrorText>{data ? `Showing the last known plans. ${error}` : error}</ErrorText>
         <Button onClick={() => void load(true)}>Refresh buddies and plans</Button>

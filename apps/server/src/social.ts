@@ -15,6 +15,7 @@ type BuddyRow = {
   companionId: string;
   displayName: string;
   language: string;
+  imageUrl: string | null;
   connectedAt: number;
 };
 type Pair = { a: string; b: string };
@@ -64,7 +65,7 @@ export class Social {
     return this.sql
       .exec<BuddyRow>(
         `SELECT b.id, u.id AS companionId, u.display_name AS displayName,
-                u.language, b.connected_at AS connectedAt
+                u.language, u.image_url AS imageUrl, b.connected_at AS connectedAt
          FROM buddies b
          JOIN users u ON u.id = CASE WHEN b.a = ? THEN b.b ELSE b.a END
          WHERE ? IN (b.a, b.b) AND ${visiblePair}
@@ -72,9 +73,9 @@ export class Social {
         userId, userId,
       )
       .toArray()
-      .map(({ id, companionId, displayName, language, connectedAt }) => ({
+      .map(({ id, companionId, displayName, language, imageUrl, connectedAt }) => ({
         id,
-        companion: { id: companionId, displayName, language },
+        companion: { id: companionId, displayName, language, imageUrl },
         connectedAt: new Date(connectedAt).toISOString(),
       }));
   }
