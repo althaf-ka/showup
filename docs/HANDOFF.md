@@ -7,7 +7,9 @@ Backend Milestones 1 and 1.1 are implemented and verified locally. The [M1.2 QR 
 - The Worker serves public `GET /api/health`, authenticated `GET /api/state` and authenticated `POST /api/onboarding`. The backend uses Clerk session Bearer tokens, validates the signature, expiration, issuer and authorized party, and resolves identity from the session.
 - Onboarding saves the Clerk name and image, language, adult confirmation and optional gym membership in one SQLite-backed Durable Object. The Clerk user ID is unique and maps to an opaque ShowUp ID. Repeated onboarding returns the original profile.
 - The [API contract](CONTRACT.md) and [shared schemas](../packages/shared/src/contract.ts) reflect the jointly approved Milestone 1 interface. The [backend handoff](BACKEND-HANDOFF.md) documents configuration, request and response shapes, frontend behavior and live verification.
-- The web scaffold uses the existing Vite API proxy. Frontend Clerk integration belongs to Developer 2.
+- Run `pnpm dev:web` for the labeled frontend mock preview. It covers the workout journey and the proposed QR entry and gym visit screens. The welcome page uses the supplied [Golden Gym Motion PNG](../apps/web/src/assets/golden-gym-motion.png) as full-viewport artwork. The web app retains the Vite API proxy for future frontend integration.
+- Preview QR entry at `http://127.0.0.1:5173/join/SHOWUP-DEV-A` and gym switching at `/join/SHOWUP-DEV-B`. The sample account keeps its membership and visit in the current browser tab across reloads. Joining, checking in, extending and checking out are separate actions. The preview QR flow uses local mock state. Live frontend Clerk integration and the proposed M1.2 endpoints remain pending.
+- For the workout preview, append `?scenario=mode-mismatch`, `?scenario=mic-denied`, `?scenario=audio-disconnect`, `?scenario=state-disconnect`, `?scenario=speaking`, `?scenario=peer-leave`, or `?scenario=scheduled-end` to the welcome or sample QR link. The mismatch preview requires a sample gym. The scheduled-end preview uses an eight-second timer.
 - An isolated LiveKit probe verified room-token signing and verification in local `workerd`, using fixture credentials. See the [backend handoff](BACKEND-HANDOFF.md#implementation-and-verification) for the runtime versions and scope.
 - The backend runs Hono `5.0.0`. The server workspace has `@hono/cli@1.0.0`, and Codex has the official repository-level Hono skill. The [server agent guide](../apps/server/AGENTS.md) and [backend handoff](BACKEND-HANDOFF.md#milestone-11-hono-and-agent-tooling) document the CLI workflow.
 
@@ -24,6 +26,7 @@ Backend Milestones 1 and 1.1 are implemented and verified locally. The [M1.2 QR 
 | `pnpm dev` | Passed the same HTTP checks directly on port 8787 and through the Vite proxy on port 5173. Health returned 200, unauthenticated state and onboarding returned 401, and the former guest route returned 404. |
 | `pnpm run lint` | The repository has no lint script. |
 | `git diff --check` and local Markdown links | Passed. |
+| Chromium preview | Verified fullscreen artwork on phone and desktop, narrow scrolling, and axe checks. Exercised valid and invalid QR links, onboarding, returning joins, reload and rescan, switch confirmation and cancellation, check-in, extension, and checkout. Verified the duration and remote controls with keyboard input, 44 px targets, and 200% text at 320 px. |
 
 ## Next action
 
