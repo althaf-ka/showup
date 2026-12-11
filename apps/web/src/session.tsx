@@ -192,8 +192,8 @@ function useSessionAudio(client: ShowUpClient, sessionId: string, refresh: () =>
   return { status, micOn, micBusy, playbackBlocked, speakers, peerAudio, error, stop, join, startPlayback, toggleMic };
 }
 
-export function SessionScreen({ session, profile, client, clock, stale, end, refresh, invitations }: {
-  session: Session; profile: Profile; client: ShowUpClient; clock: ServerClock; stale: boolean;
+export function SessionScreen({ session, profile, companionImageUrl, client, clock, stale, end, refresh, invitations }: {
+  session: Session; profile: Profile; companionImageUrl?: string | null; client: ShowUpClient; clock: ServerClock; stale: boolean;
   end: () => Promise<void>; refresh: () => Promise<void>; invitations?: ReactNode;
 }) {
   const now = useServerNow(clock);
@@ -258,7 +258,7 @@ export function SessionScreen({ session, profile, client, clock, stale, end, ref
         </div>
         <div className="participants">
           <Identity person={profile} local status={isAudio ? localStatus : undefined} />
-          <Identity person={session.companion}
+          <Identity person={{ ...session.companion, imageUrl: companionImageUrl }}
             status={isAudio ? connected && audio.peerAudio ? audio.speakers.peer ? "Speaking" : "Audio connected" : "Audio unavailable" : undefined} />
         </div>
       </div>

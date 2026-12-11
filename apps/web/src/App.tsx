@@ -299,8 +299,9 @@ function SignedIn({ client, path, sessionExpired }: {
 
   if (screen === "active" && snapshot && state && !state.onboardingRequired && activity?.status === "active") {
     const session = activity.session;
+    const buddy = plans.data?.buddies.find(({ companion }) => companion.id === session.companion.id);
     return <div className="shell"><SessionScreen key={session.id} session={session} profile={{ ...state.profile, imageUrl: avatar.imageUrl }}
-      client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh} invitations={invitationButton}
+      companionImageUrl={buddy?.companion.imageUrl} client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh} invitations={invitationButton}
       end={async () => {
         try { await change(() => client.end(session.id)); }
         catch (failure) { await refresh(); throw failure; }
