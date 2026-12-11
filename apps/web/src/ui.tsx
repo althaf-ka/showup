@@ -71,10 +71,10 @@ export function Avatar({ person, className = "", label }: { person: AvatarPerson
   const [failedUrl, setFailedUrl] = useState<string>();
   const initials = person.displayName.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("");
   return (
-    <div className={`avatar ${className}`} role={label ? "img" : undefined} aria-label={label} aria-hidden={!label || undefined}>
+    <span className={`avatar ${className}`} role={label ? "img" : undefined} aria-label={label} aria-hidden={!label || undefined}>
       {imageUrl && imageUrl !== failedUrl ? <img key={imageUrl} src={imageUrl} alt="" referrerPolicy="no-referrer"
         onError={() => setFailedUrl(imageUrl)} /> : initials}
-    </div>
+    </span>
   );
 }
 

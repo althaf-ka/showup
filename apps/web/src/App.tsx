@@ -1,6 +1,6 @@
 import { ClerkFailed, ClerkLoading, HandleSSOCallback, SignOutButton, useAuth, useSignIn, useUser } from "@clerk/react";
-import { ArrowRight, Clock3, Users } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Clock3, LogOut, Users } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { workoutLanguages } from "@showup/shared";
 import type { OnboardingInput, QueueInput } from "@showup/shared";
@@ -28,13 +28,41 @@ function gymLink(path: string): { code?: string; invalid: boolean } {
 }
 
 function Shell({ children, signOutTo, avatar }: { children: ReactNode; signOutTo: string; avatar: ReactNode }) {
+  const [accountOpen, setAccountOpen] = useState(false);
+  const account = useRef<HTMLDivElement>(null);
+  const accountToggle = useRef<HTMLButtonElement>(null);
+  const accountActionsId = useId();
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !account.current?.contains(event.target)) setAccountOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [accountOpen]);
+
   return (
     <div className="shell">
       <header className="masthead">
         <Wordmark />
-        <div className="masthead-account">
-          {avatar}
-          <SignOutButton redirectUrl={signOutTo}><Button tone="plain">Sign out</Button></SignOutButton>
+        <div className="masthead-account" ref={account} onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false);
+        }} onKeyDown={(event) => {
+          if (event.key !== "Escape" || !accountOpen) return;
+          event.preventDefault();
+          setAccountOpen(false);
+          accountToggle.current?.focus();
+        }}>
+          <button type="button" className="account-toggle" ref={accountToggle} aria-label="Account menu"
+            aria-expanded={accountOpen} aria-controls={accountActionsId} onClick={() => setAccountOpen((open) => !open)}>
+            {avatar}
+          </button>
+          <div id={accountActionsId} className="account-actions" hidden={!accountOpen}>
+            <SignOutButton redirectUrl={signOutTo}>
+              <Button tone="plain"><Icon as={LogOut} /> Sign out</Button>
+            </SignOutButton>
+          </div>
         </div>
       </header>
       {children}
@@ -256,7 +284,7 @@ function SignedIn({ client, path, sessionExpired }: {
   }
 
   return <Shell signOutTo={gymCode || link.invalid ? path : "/"}
-    avatar={<Avatar person={avatar} className="account-avatar" label={avatar.displayName} />}>
+    avatar={<Avatar person={avatar} className="account-avatar" />}>
     {screen === "auth-error" && <main className="screen-body">
       <div className="screen-intro"><h1 tabIndex={-1}>Sign in again</h1><p>Your ShowUp session expired.</p></div>
       <SignOutButton redirectUrl={gymCode || link.invalid ? path : "/"}>

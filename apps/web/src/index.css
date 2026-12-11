@@ -71,7 +71,27 @@ svg { flex-shrink: 0; }
 
 .wordmark { font: 700 2rem/1 var(--font-display); letter-spacing: -0.015em; }
 .wordmark > span { color: var(--color-action); }
-.masthead-account { display: flex; align-items: center; gap: var(--space-2); }
+.masthead-account { position: relative; margin-inline-start: auto; }
+.account-toggle {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.account-toggle:hover, .account-toggle[aria-expanded="true"] { background: var(--color-surface); }
+.account-actions {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  inline-size: max-content;
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-control);
+}
 
 .shell--welcome { max-width: none; padding: 0; }
 .welcome {
