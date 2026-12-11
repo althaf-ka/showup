@@ -4,6 +4,12 @@
 
 ShowUp helps adults who go to the gym alone find company for light cardio. The core app includes Clerk onboarding, gym QR entry and visits, workout matching, audio sessions, safety actions, and plans with buddies.
 
+## Why ShowUp
+
+Cardio alone can feel repetitive, and starting a conversation with a stranger at the gym can feel awkward — so people often don't, even when they'd enjoy the company. Finding someone compatible and lining up a next session adds more friction.
+
+Our take: the barrier usually isn't a lack of people nearby, it's the absence of a low-pressure reason to talk. ShowUp gives strangers a short, structured workout (10–20 minutes of light cardio, audio-first and opt-in) and a mutual-consent way to become regular buddies. That small bit of structure turns an awkward cold start into something repeatable — the hypothesis being that more enjoyable workouts are easier to come back to.
+
 ## Local development
 
 Use Node.js 24 LTS and pnpm 11.24.0. From the workspace root, run:
