@@ -18,7 +18,6 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
   refresh: () => Promise<void>; note: string; queue: QueueInput; setQueue: (queue: QueueInput) => void;
 }) {
   const { durationMinutes, allowRemote } = queue;
-  const preferredLanguage = workoutLanguageName(state.profile.language);
   const [error, setError] = useState("");
   const joinVersion = state.queueJoinVersion;
 
@@ -39,15 +38,14 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
         }
       }}>
         <DurationPicker value={durationMinutes} onChange={(durationMinutes) => setQueue({ ...queue, durationMinutes })} />
-        <div className="remote-setting">
-          <label className="check-field">
-            <input type="checkbox" checked={allowRemote} onChange={(event) => setQueue({ ...queue, allowRemote: event.target.checked })} aria-describedby="remote-help" />
+        <label className="check-field">
+          <input type="checkbox" checked={allowRemote} onChange={(event) => setQueue({ ...queue, allowRemote: event.target.checked })} />
+          <span className="check-content">
             <span>Allow remote matches</span>
-          </label>
-          <p className="support" id="remote-help">Outside a shared gym visit, both people need to allow remote matches.</p>
-        </div>
-        <p className="support" id="search-language">We prioritize companions who prefer {preferredLanguage} and can also match you with other available people.</p>
-        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion} aria-describedby="search-language">Find a companion <Icon as={ArrowRight} /></Button>
+            <small>Outside a shared gym visit, both people must opt in.</small>
+          </span>
+        </label>
+        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion}>Find a companion <Icon as={ArrowRight} /></Button>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
       <p className="notice" role="status">{note}</p>
