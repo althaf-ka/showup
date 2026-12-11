@@ -3,16 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import type { State } from "@showup/shared";
 import { errorMessage } from "./api";
 import type { ShowUpClient } from "./api";
-import { useServerNow } from "./clock";
-import type { ServerClock } from "./clock";
 import type { StateChange } from "./state";
 import { Button, ErrorText, Icon } from "./ui";
 
-export function GymVisitPanel({ client, state, clock, change, refresh, busy }: {
-  client: ShowUpClient; state: Extract<State, { onboardingRequired: false }>; clock: ServerClock;
+export function GymVisitPanel({ client, state, now, change, refresh, busy }: {
+  client: ShowUpClient; state: Extract<State, { onboardingRequired: false }>; now: number;
   change: StateChange; refresh: () => Promise<void>; busy: boolean;
 }) {
-  const now = useServerNow(clock);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const visit = state.gymVisit;
@@ -48,10 +45,13 @@ export function GymVisitPanel({ client, state, clock, change, refresh, busy }: {
   }
 
   return (
-    <section className="stack" aria-labelledby="gym-visit-title">
-      <h2 id="gym-visit-title">Gym visit</h2>
-      {!state.profile.gymId ? <p>Scan the QR at your gym to join its community.</p> : <>
-        <p className="inline-status"><Icon as={Check} /> Gym community linked</p>
+    <section className="stack gym-panel" aria-labelledby="gym-visit-title">
+      <h2 id="gym-visit-title">Your gym</h2>
+      {!state.profile.gymId ? <>
+        <p><strong>No gym joined</strong></p>
+        <p className="support">Scan your gym’s ShowUp QR code to join. Then check in when you arrive.</p>
+      </> : <>
+        <p className="inline-status"><Icon as={Check} /> Gym membership active</p>
         {visit && !expired ? <>
           <p className="visit-time"><Icon as={Clock3} />
             <span>Checked in until <time dateTime={visit.expiresAt}>
@@ -64,9 +64,9 @@ export function GymVisitPanel({ client, state, clock, change, refresh, busy }: {
           </div>
         </> : expired ? <>
           <p>Your visit ended.</p>
-          <Button disabled={busy} onClick={() => void refresh()}>Refresh gym visit</Button>
+          <Button disabled={busy} onClick={() => void refresh()}>Refresh check-in</Button>
         </> : <>
-          <p>At your gym now? Check in for this visit.</p>
+          <p className="support">Check in when you’re there to find someone at the same gym.</p>
           <Button busy={busy} disabled={!state.gymCheckInVersion}
             onClick={() => void update("check-in")}>Check in</Button>
         </>}

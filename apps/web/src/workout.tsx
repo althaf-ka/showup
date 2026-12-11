@@ -20,15 +20,20 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
   const { durationMinutes, allowRemote } = queue;
   const [error, setError] = useState("");
   const joinVersion = state.queueJoinVersion;
+  const now = useServerNow(clock, 1_000);
+  const checkedIn = Boolean(state.gymVisit && Date.parse(state.gymVisit.expiresAt) > now);
+  const canSearch = checkedIn || allowRemote;
 
   return (
-    <main className="screen-body setup">
+    <main className="screen-body">
       <div className="screen-intro">
         <h1 tabIndex={-1}>Work out together</h1>
       </div>
+      <GymVisitPanel key={state.profile.gymId} client={client} state={state} now={now} change={change}
+        refresh={refresh} busy={busy} />
       <form className="stack form-stack" onSubmit={async (event) => {
         event.preventDefault();
-        if (busy || !joinVersion) return;
+        if (busy || !joinVersion || !canSearch) return;
         setError("");
         try {
           await change(() => client.joinQueue({ ...queue, joinVersion }));
@@ -41,34 +46,40 @@ export function WorkoutHome({ client, state, clock, busy, change, refresh, note,
         <label className="check-field">
           <input type="checkbox" checked={allowRemote} onChange={(event) => setQueue({ ...queue, allowRemote: event.target.checked })} />
           <span className="check-content">
-            <span>Allow remote matches</span>
-            <small>Outside a shared gym visit, both people must opt in.</small>
+            <span>Match by audio from anywhere</span>
+            <small>Find someone who’s also open to an audio workout.</small>
           </span>
         </label>
-        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion}>Find a companion <Icon as={ArrowRight} /></Button>
+        {!canSearch && <p className="support" id="search-requirement">
+          {state.profile.gymId ? "Check in above or turn on audio matching to find a companion."
+            : "Turn on audio matching to find a companion without a gym."}
+        </p>}
+        <Button tone="primary" type="submit" busy={busy} disabled={!joinVersion || !canSearch}
+          aria-describedby={canSearch ? undefined : "search-requirement"}>Find a companion <Icon as={ArrowRight} /></Button>
         {error && <ErrorText>{error}</ErrorText>}
       </form>
       <p className="notice" role="status">{note}</p>
-      <GymVisitPanel key={state.profile.gymId} client={client} state={state} clock={clock} change={change}
-        refresh={refresh} busy={busy} />
     </main>
   );
 }
 
-export function SearchScreen({ activity, client, change, refresh, stale, clock, acknowledge }: {
-  activity: Extract<Activity, { status: "searching" }>; client: ShowUpClient; change: StateChange; stale: boolean;
+export function SearchScreen({ activity, client, change, refresh, stale, clock, visit, acknowledge }: {
+  activity: Extract<Activity, { status: "searching" }>; visit: WorkoutState["gymVisit"]; client: ShowUpClient; change: StateChange; stale: boolean;
   refresh: () => Promise<void>; clock: ServerClock; acknowledge: (note: string) => void;
 }) {
   const [error, setError] = useState("");
   const [stopRequested, setStopRequested] = useState(false);
   const [cancelling, setCancelling] = useState<"cancel" | "solo">();
   const searchId = activity.searchId;
+  const now = useServerNow(clock);
+  const expired = now >= Date.parse(activity.expiresAt);
+  const needsCheckIn = !activity.queue.allowRemote && (!visit || now >= Date.parse(visit.expiresAt));
   const [firstRenewalDelay] = useState(() => Math.min(20_000, Math.max(0, Date.parse(activity.expiresAt) - clock.serverTime - 5000)));
 
   useEffect(() => {
     let active = true;
     const renew = async () => {
-      if (!active || stopRequested || document.hidden) return;
+      if (!active || stopRequested || needsCheckIn || document.hidden) return;
       try {
         await change(() => client.renew({ searchId }), true);
       } catch {
@@ -90,10 +101,7 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       document.removeEventListener("visibilitychange", foreground);
       window.removeEventListener("online", foreground);
     };
-  }, [stopRequested, change, client, firstRenewalDelay, refresh, searchId]);
-
-  const now = useServerNow(clock);
-  const expired = now >= Date.parse(activity.expiresAt);
+  }, [stopRequested, needsCheckIn, change, client, firstRenewalDelay, refresh, searchId]);
 
   useEffect(() => {
     if (expired) void refresh();
@@ -121,14 +129,15 @@ export function SearchScreen({ activity, client, change, refresh, stale, clock, 
       <div className="screen-intro">
         <h1 tabIndex={-1}>Finding a companion</h1>
         <p role="status">{stale ? "Reconnecting to match updates…" : expired ? "Checking search status…"
+          : needsCheckIn ? "Your gym check-in ended. Check in again or turn on audio matching to keep looking."
           : "Looking for an available companion."}</p>
       </div>
       <dl className="details">
         <div><dt><Icon as={Clock3} /> Duration</dt><dd>Up to {activity.queue.durationMinutes} min</dd></div>
-        <div><dt><Icon as={Globe} /> Remote matches</dt><dd>{activity.queue.allowRemote ? "On" : "Off"}</dd></div>
+        <div><dt><Icon as={Globe} /> Audio matching from anywhere</dt><dd>{activity.queue.allowRemote ? "On" : "Off"}</dd></div>
       </dl>
       <div className="stack">
-        <Button busy={cancelling === "cancel"} disabled={Boolean(cancelling)} onClick={() => void cancel("cancel")}>Cancel search</Button>
+        <Button busy={cancelling === "cancel"} disabled={Boolean(cancelling)} onClick={() => void cancel("cancel")}>{needsCheckIn ? "Back to workout options" : "Cancel search"}</Button>
         <Button tone="plain" busy={cancelling === "solo"} disabled={Boolean(cancelling)} onClick={() => void cancel("solo")}>Continue solo</Button>
         {error && <ErrorText>{error}</ErrorText>}
       </div>
@@ -141,6 +150,7 @@ export function MatchScreen({ match, clock, client, change, refresh, busy }: {
 }) {
   const [choice, setChoice] = useState<Mode | undefined>(match.yourAcceptedMode ?? match.availableModes[0]);
   const [error, setError] = useState("");
+  const singleMode = match.availableModes.length === 1;
   const mode = choice && match.availableModes.includes(choice) ? choice : match.availableModes[0];
   const now = useServerNow(clock);
   const seconds = Math.max(0, Math.ceil((Date.parse(match.acceptBy) - now) / 1000));
@@ -159,30 +169,35 @@ export function MatchScreen({ match, clock, client, change, refresh, busy }: {
   return (
     <main className="screen-body">
       <div className="screen-intro">
-        <h1 tabIndex={-1}>Meet your companion</h1>
+        <h1 tabIndex={-1}>{singleMode ? "Ready to work out?" : "Meet your companion"}</h1>
         <p role="status">{!seconds ? "Checking whether the match expired…" : match.yourAcceptedMode
           ? match.companionAcceptedMode && match.yourAcceptedMode !== match.companionAcceptedMode
             ? "You chose different modes. Choose the same mode to start."
             : "Waiting for your companion"
-          : !mode ? "No workout mode is available. You can leave this match." : "Choose how you’ll work out together."}</p>
+          : !mode ? "You can’t start this workout right now. For an in-person workout, both people need to be checked in."
+            : singleMode ? "Confirm you’re ready. The workout starts when you both confirm." : "Choose how you’ll work out together."}</p>
         <p className="support">Respond within <span role="timer" aria-live="off">{seconds} sec</span></p>
       </div>
       <div className="match-details">
         <Identity person={match.companion} />
         <p>{match.sharedLanguage ?? `Prefers ${workoutLanguageName(match.companion.language)}`} · {match.durationMinutes} min</p>
-        {match.sameGym && <p>Shared gym community</p>}
-        {match.companionAcceptedMode && <p>Companion chose {match.companionAcceptedMode === "audio" ? "audio" : "in person"}.</p>}
+        {match.sameGym && <p>You belong to the same gym</p>}
+        {!singleMode && match.companionAcceptedMode && <p>Companion chose {match.companionAcceptedMode === "audio" ? "audio" : "in person"}.</p>}
       </div>
       <form className="stack" onSubmit={(event) => { event.preventDefault(); void act("accept"); }}>
-        <fieldset className="stack">
-          <legend>Session mode</legend>
+        {singleMode && <p className="support">{mode === "audio"
+          ? "Audio workout. Your microphone starts muted."
+          : "Meet in person at your gym."}</p>}
+        {match.availableModes.length > 1 && <fieldset className="stack">
+          <legend>How to work out together</legend>
           {match.availableModes.includes("audio") && <Choice name="session-mode" value="audio" checked={mode === "audio"}
             onChange={() => setChoice("audio")} detail="Talk during the workout. Your microphone starts muted.">Audio</Choice>}
           {match.availableModes.includes("in_person") && <Choice name="session-mode" value="in_person" checked={mode === "in_person"}
             onChange={() => setChoice("in_person")} detail="Meet at your shared gym.">In person</Choice>}
-        </fieldset>
+        </fieldset>}
         <Button type="submit" tone="primary" busy={busy} disabled={!mode || !seconds || match.yourAcceptedMode === mode}>
-          {mode === "in_person" ? "I’m at our gym · Accept" : "Accept audio"}
+          {match.yourAcceptedMode === mode && mode ? "Ready"
+            : mode === "in_person" ? "I’m at our gym and ready" : "I’m ready"}
         </Button>
         <Button tone="danger" disabled={busy} onClick={() => void act("decline")}>Leave match</Button>
         {error && <ErrorText>{error}</ErrorText>}

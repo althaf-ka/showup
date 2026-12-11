@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Headphones, LogOut, Mic, MicOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteTrack, Room as LiveRoom } from "livekit-client";
@@ -191,9 +192,9 @@ function useSessionAudio(client: ShowUpClient, sessionId: string, refresh: () =>
   return { status, micOn, micBusy, playbackBlocked, speakers, peerAudio, error, stop, join, startPlayback, toggleMic };
 }
 
-export function SessionScreen({ session, profile, client, clock, stale, end, refresh }: {
+export function SessionScreen({ session, profile, client, clock, stale, end, refresh, invitations }: {
   session: Session; profile: Profile; client: ShowUpClient; clock: ServerClock; stale: boolean;
-  end: () => Promise<void>; refresh: () => Promise<void>;
+  end: () => Promise<void>; refresh: () => Promise<void>; invitations?: ReactNode;
 }) {
   const now = useServerNow(clock);
   const seconds = Math.max(0, Math.ceil((Date.parse(session.scheduledEndAt) - now) / 1000));
@@ -234,11 +235,14 @@ export function SessionScreen({ session, profile, client, clock, stale, end, ref
     <main className="session-screen">
       <header className="flow-header">
         <h1 className="mode-title" tabIndex={-1}>{isAudio ? "Audio session" : "In-person session"}</h1>
-        <Safety person={session.companion} client={client} sessionId={session.id} blocked={async () => {
-          audio.stop();
-          setLeavePending(true);
-          await refresh();
-        }} />
+        <div className="header-actions">
+          {invitations}
+          <Safety person={session.companion} client={client} sessionId={session.id} blocked={async () => {
+            audio.stop();
+            setLeavePending(true);
+            await refresh();
+          }} />
+        </div>
       </header>
       <div className="session-center">
         <div className="clock-block">
@@ -258,6 +262,14 @@ export function SessionScreen({ session, profile, client, clock, stale, end, ref
             status={isAudio ? connected && audio.peerAudio ? audio.speakers.peer ? "Speaking" : "Audio connected" : "Audio unavailable" : undefined} />
         </div>
       </div>
+      {isAudio && <details className="conversation-starters">
+        <summary>Conversation starters</summary>
+        <ul>
+          <li>What got you moving today?</li>
+          <li>What do you like to listen to on a walk?</li>
+          <li>What’s a favorite place to go for a walk?</li>
+        </ul>
+      </details>}
       <footer className="session-controls">
         {isAudio && <div className="stack">
           <p className="support">{connected && audio.micOn ? "Your microphone is on." : "Your microphone starts muted."}</p>

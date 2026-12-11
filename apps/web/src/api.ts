@@ -1,6 +1,6 @@
 import {
   acceptSessionInputSchema, acknowledgedSchema, apiFailureSchema, audioTokenSchema, blockInputSchema,
-  buddySchema, feedbackInputSchema, gymCheckInInputSchema, gymCheckoutInputSchema, gymExtendInputSchema,
+  buddyAvailabilityInputSchema, buddySchema, feedbackInputSchema, gymCheckInInputSchema, gymCheckoutInputSchema, gymExtendInputSchema,
   gymJoinInputSchema, gymResolveInputSchema, gymVisitSchema, invitationSchema, inviteInputSchema, onboardingInputSchema,
   queueJoinInputSchema, reportInputSchema, respondToInviteInputSchema, searchInputSchema, stateSchema,
 } from "@showup/shared";
@@ -129,6 +129,7 @@ export function createShowUpClient(getToken: GetToken, onUnauthorized: () => voi
     feedback: (id: string, input: ReturnType<typeof feedbackInputSchema.parse>) =>
       post(sessionPath(id, "feedback"), acknowledgedSchema, feedbackInputSchema)(input),
     buddies: (signal?: AbortSignal) => request("/buddies", buddySchema.array(), { signal }),
+    setBuddyAvailability: post("/buddies/availability", profileStateCodec, buddyAvailabilityInputSchema),
     removeBuddy: (id: string) => request(`/buddies/${encodeURIComponent(id)}`, acknowledgedSchema, { method: "DELETE" }),
     invites: (signal?: AbortSignal) => request("/invites", invitationSchema.array(), { signal }),
     propose: post("/invites", invitationSchema, inviteInputSchema),

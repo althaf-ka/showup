@@ -1,16 +1,18 @@
 import { ClerkFailed, ClerkLoading, HandleSSOCallback, SignOutButton, useAuth, useSignIn, useUser } from "@clerk/react";
-import { ArrowRight, Clock3, LogOut, Users } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowRight, Bell, Clock3, LogOut, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { workoutLanguages } from "@showup/shared";
 import type { OnboardingInput, QueueInput } from "@showup/shared";
 import { ApiError, createShowUpClient, errorMessage } from "./api";
 import type { ShowUpClient } from "./api";
 import welcomePhoto from "./assets/golden-gym-motion.png";
-import { Buddies } from "./buddies";
+import { Buddies, Invitations } from "./buddies";
+import { useServerNow } from "./clock";
 import { SessionScreen } from "./session";
+import { availableNow, awaitingResponse, canStartPlan, useBuddyPlans } from "./social";
 import { useShowUpState } from "./state";
-import { Avatar, Button, ErrorText, Icon, Wordmark } from "./ui";
+import { Avatar, Button, Dialog, ErrorText, Icon, Overflow, Wordmark } from "./ui";
 import { Completion, MatchScreen, SearchScreen, WorkoutHome } from "./workout";
 
 function gymLink(path: string): { code?: string; invalid: boolean } {
@@ -27,42 +29,20 @@ function gymLink(path: string): { code?: string; invalid: boolean } {
   return { invalid: true };
 }
 
-function Shell({ children, signOutTo, avatar }: { children: ReactNode; signOutTo: string; avatar: ReactNode }) {
-  const [accountOpen, setAccountOpen] = useState(false);
-  const account = useRef<HTMLDivElement>(null);
-  const accountToggle = useRef<HTMLButtonElement>(null);
-  const accountActionsId = useId();
-
-  useEffect(() => {
-    if (!accountOpen) return;
-    function dismiss(event: PointerEvent) {
-      if (event.target instanceof Node && !account.current?.contains(event.target)) setAccountOpen(false);
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [accountOpen]);
-
+function Shell({ children, signOutTo, avatar, invitations }: {
+  children: ReactNode; signOutTo: string; avatar: ReactNode; invitations?: ReactNode;
+}) {
   return (
     <div className="shell">
       <header className="masthead">
         <Wordmark />
-        <div className="masthead-account" ref={account} onBlur={(event) => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false);
-        }} onKeyDown={(event) => {
-          if (event.key !== "Escape" || !accountOpen) return;
-          event.preventDefault();
-          setAccountOpen(false);
-          accountToggle.current?.focus();
-        }}>
-          <button type="button" className="account-toggle" ref={accountToggle} aria-label="Account menu"
-            aria-expanded={accountOpen} aria-controls={accountActionsId} onClick={() => setAccountOpen((open) => !open)}>
-            {avatar}
-          </button>
-          <div id={accountActionsId} className="account-actions" hidden={!accountOpen}>
+        <div className="header-actions">
+          {invitations}
+          <Overflow label="Account menu" trigger={avatar} className="account-menu">
             <SignOutButton redirectUrl={signOutTo}>
               <Button tone="plain"><Icon as={LogOut} /> Sign out</Button>
             </SignOutButton>
-          </div>
+          </Overflow>
         </div>
       </header>
       {children}
@@ -198,6 +178,7 @@ function SignedIn({ client, path, sessionExpired }: {
   const [gymError, setGymError] = useState("");
   const [tab, setTab] = useState<"workout" | "buddies">("workout");
   const [note, setNote] = useState("");
+  const [invitesOpen, setInvitesOpen] = useState(false);
   const [queue, setQueue] = useState<QueueInput>({ durationMinutes: 15, allowRemote: false });
   const state = snapshot?.state;
   const activity = state?.activity;
@@ -239,6 +220,48 @@ function SignedIn({ client, path, sessionExpired }: {
 
   const live = activity?.status === "searching" || activity?.status === "matched" || activity?.status === "active";
   const completion = activity?.status === "ended" && acknowledged !== activity.match.id ? activity : undefined;
+  const plans = useBuddyPlans(client, Boolean(profile) && !sessionExpired, refresh);
+  const now = useServerNow(snapshot?.clock, 1_000);
+  const availability = state?.buddyAvailability;
+  const available = Boolean(availability && availableNow(availability, now));
+  const availabilityExpired = Boolean(availability?.available && !available);
+  const profileId = profile?.id;
+  const incoming = plans.data?.invites.filter((invite) =>
+    invite.proposedBy !== profileId && awaitingResponse(invite, now)).length ?? 0;
+  const expectingWorkout = !live && plans.data?.invites.some((invite) =>
+    canStartPlan(invite, now) || (invite.kind === "immediate" &&
+      (invite.proposedBy === profileId && awaitingResponse(invite, now) ||
+        invite.status === "accepted" && now < Date.parse(invite.expiresAt))));
+
+  useEffect(() => {
+    if (!expectingWorkout || sessionExpired) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 2_000);
+    return () => window.clearInterval(timer);
+  }, [expectingWorkout, refresh, sessionExpired]);
+
+  const reloadPlans = plans.load;
+  useEffect(() => {
+    if (availabilityExpired) void refresh();
+    if (availabilityExpired || activity?.status === "ended") void reloadPlans();
+  }, [activity?.status, availabilityExpired, refresh, reloadPlans]);
+
+  async function setAvailability(available: boolean) {
+    await plans.update(() => change(() => client.setBuddyAvailability({ available })));
+  }
+
+  const inviteActions = profileId && !sessionExpired ? {
+    client, plans, profileId, now, free: !live, available, change, setAvailability, busy,
+  } : undefined;
+  const invitationLabel = `${incoming} new workout ${incoming === 1 ? "invitation" : "invitations"}`;
+  const invitationButton = inviteActions && <>
+    <span className="sr-only" role="status">{incoming > 0 ? invitationLabel : ""}</span>
+    {incoming > 0 && <Button tone="plain" className="invite-trigger" aria-label={invitationLabel} aria-haspopup="dialog"
+      onClick={() => setInvitesOpen(true)}><Icon as={Bell} /><span>{incoming}</span></Button>}
+  </>;
+  const invitationDialog = inviteActions && invitesOpen && <Dialog title="Incoming invitations" close={() => setInvitesOpen(false)}>
+    <Invitations {...inviteActions} incomingOnly onReady={() => setInvitesOpen(false)} />
+  </Dialog>;
+
   const needsGymConfirmation = Boolean(profile && validGym && validGym.gymId !== profile.gymId);
   const screen = sessionExpired ? "auth-error" : !state ? error ? "state-error" : "loading"
     : live ? activity.status
@@ -250,6 +273,7 @@ function SignedIn({ client, path, sessionExpired }: {
     : tab;
 
   useEffect(() => {
+    if (screen === "matched" || screen === "active") setInvitesOpen(false);
     document.title = screen === "active" ? "Workout · ShowUp" : screen === "buddies" ? "Buddies · ShowUp" : "ShowUp";
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
@@ -276,14 +300,14 @@ function SignedIn({ client, path, sessionExpired }: {
   if (screen === "active" && snapshot && state && !state.onboardingRequired && activity?.status === "active") {
     const session = activity.session;
     return <div className="shell"><SessionScreen key={session.id} session={session} profile={{ ...state.profile, imageUrl: avatar.imageUrl }}
-      client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh}
+      client={client} clock={snapshot.clock} stale={Boolean(error)} refresh={refresh} invitations={invitationButton}
       end={async () => {
         try { await change(() => client.end(session.id)); }
         catch (failure) { await refresh(); throw failure; }
-      }} /></div>;
+      }} />{invitationDialog}</div>;
   }
 
-  return <Shell signOutTo={gymCode || link.invalid ? path : "/"}
+  return <Shell invitations={invitationButton} signOutTo={gymCode || link.invalid ? path : "/"}
     avatar={<Avatar person={avatar} className="account-avatar" />}>
     {screen === "auth-error" && <main className="screen-body">
       <div className="screen-intro"><h1 tabIndex={-1}>Sign in again</h1><p>Your ShowUp session expired.</p></div>
@@ -304,7 +328,7 @@ function SignedIn({ client, path, sessionExpired }: {
         <p>{gym && "error" in gym && !gym.invalid ? gym.error : "Scan the QR at your gym again, or continue without using this link."}</p>
       </div>
       {gym && "error" in gym && !gym.invalid && <Button onClick={() => { setGym(undefined); setAttempt(attempt + 1); }}>Try again</Button>}
-      <Button tone="primary" onClick={closeGym}>{profile ? "Back to work out" : "Continue without a gym"}</Button>
+      <Button tone="primary" onClick={closeGym}>{profile ? "Back to workouts" : "Continue without a gym"}</Button>
     </main>}
     {screen === "onboarding" && <Onboarding submitProfile={onboard} link={link} />}
     {screen === "gym-confirm" && profile && gymCode && validGym && <main className="screen-body">
@@ -331,28 +355,36 @@ function SignedIn({ client, path, sessionExpired }: {
         <ErrorText>{error}</ErrorText><Button onClick={() => void refresh()}>Refresh</Button>
       </div>}
       {screen === "searching" && activity?.status === "searching" && <SearchScreen key={activity.searchId}
-        activity={activity} client={client} clock={snapshot.clock} change={change} refresh={refresh}
+        activity={activity} visit={state.gymVisit} client={client} clock={snapshot.clock} change={change} refresh={refresh}
         stale={Boolean(error)} acknowledge={goToWorkout} />}
       {screen === "matched" && activity?.status === "matched" && <MatchScreen key={activity.match.id}
         match={activity.match} client={client} clock={snapshot.clock} change={change} refresh={refresh} busy={busy} />}
       {screen === "completion" && completion && <Completion key={completion.match.id} result={completion}
         clock={snapshot.clock} client={client} finish={(message) => {
+          void reloadPlans(true);
           rememberCompletion(completion.match.id);
           goToWorkout(message);
         }} />}
       {screen === "workout" && <WorkoutHome client={client} state={state} clock={snapshot.clock}
         busy={busy} change={change} refresh={refresh} note={note} queue={queue} setQueue={setQueue} />}
-      {screen === "buddies" && <Buddies client={client} profileId={state.profile.id} clock={snapshot.clock}
-        find={() => goToWorkout()} change={change} />}
+      {screen === "buddies" && inviteActions && <Buddies {...inviteActions} hasGym={Boolean(profile?.gymId)}
+        hasNewInvites={incoming > 0} find={() => goToWorkout()} refreshState={refresh} />}
       {(screen === "workout" || screen === "buddies") && <nav className="idle-nav" aria-label="Main navigation">
         <button type="button" aria-current={tab === "workout" ? "page" : undefined} onClick={() => goToWorkout()}>
           <Icon as={Clock3} /> Work out
         </button>
-        <button type="button" aria-current={tab === "buddies" ? "page" : undefined} onClick={() => setTab("buddies")}>
+        <button type="button" aria-current={tab === "buddies" ? "page" : undefined}
+          aria-label={incoming > 0 ? `Buddies, ${incoming} new ${incoming === 1 ? "invitation" : "invitations"}` : undefined}
+          onClick={() => {
+            if (tab === "buddies" && incoming > 0) setInvitesOpen(true);
+            else setTab("buddies");
+          }}>
           <Icon as={Users} /> Buddies
+          {incoming > 0 && <span className="nav-invite-count" aria-hidden="true">{incoming}</span>}
         </button>
       </nav>}
     </>}
+    {invitationDialog}
   </Shell>;
 }
 

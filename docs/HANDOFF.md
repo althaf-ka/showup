@@ -2,6 +2,8 @@
 
 The Cloudflare demo uses the language chosen at sign-up. The Worker prioritizes a shared preferred language on every search and can immediately pair available companions with different preferences. Different workout lengths use the shorter choice. The match card shows the companion's preference when there is no known shared language. See the [API contract](CONTRACT.md) and [backend handoff](BACKEND-HANDOFF.md).
 
+The UI polish adds clearer check-in and audio matching options, buddy availability, immediate audio invitations, scheduled plans and a shared incoming invitation indicator. The frontend uses the existing API client and server deadlines. The contract and Worker are unchanged.
+
 ## Running locally
 
 - Run `pnpm dev`. Copy [the frontend example](../apps/web/.env.example) to `apps/web/.env.local` and set its Clerk publishable key. Configure [the Worker variables](BACKEND-HANDOFF.md#worker-configuration) for the same Clerk instance, gym codes, and LiveKit Cloud sandbox. Enable Google as the only Clerk sign-in method and authorize `http://127.0.0.1:5173`.
@@ -33,10 +35,21 @@ The Cloudflare demo uses the language chosen at sign-up. The Worker prioritizes 
 
 The [authenticated Worker scenario](../apps/server/test/m2.test.mjs) uses signed Clerk fixtures and mocked Clerk and LiveKit HTTP. It runs the production Hono Worker, SQLite Durable Object and LiveKit signing code. The [alarm test](../apps/server/test/session-alarm.test.mjs) accelerates the stored deadline in an isolated test fixture and observes cleanup with no client request, then retries a provider failure after a Worker restart.
 
+## UI polish verification
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck` | Passed for shared, server and web. |
+| `pnpm -r run test` | Passed all 64 tests. |
+| `pnpm deploy:demo --dry-run` | Passed. Vite reported the existing large LiveKit client chunk. |
+| Chromium mobile viewports at 320 × 568 and 390 × 844 | Two sessions against the production Worker on local workerd with signed Clerk fixtures verified gym enrollment, check-in, extension and checkout. Search required a current visit or an explicit audio match choice. The bottom navigation stayed within the mobile viewport. |
+| Mobile buddy flows | Verified mutual Run It Back, availability on and off, automatic clearing when a workout starts, keyboard overflow and dialog controls, immediate invitation acceptance, decline and cancellation, and incoming invitation discovery from workout home and search. Both users reached workout readiness and the audio session screen. Scheduled invitations displayed in the device’s timezone and started within the plan window. Optional conversation starters expanded on the audio screen. |
+| `git diff --check` | Passed. |
+
 ## Next action
 
-`pnpm deploy:demo` published merge commit `fb09dca` as version `5b5c3951-7ffe-4993-bc5d-20530ffc64ef` on the [Cloudflare demo origin](https://showup-server.demostore.workers.dev). It includes profile loading and retry, buddy avatars, and immediate buddy invitation changes. Remote checks passed for the home page, QR deep link, `/sso-callback`, the exact JavaScript bundle containing the refresh spinner, API health (`200`), and signed-out state (`401` with `Cache-Control: no-store`). The build used the same Clerk publishable key as the previous demo.
+The [Cloudflare demo](https://showup-server.demostore.workers.dev) uses the `demo` environment. Release it with `pnpm deploy:demo` and verify the home page, a QR deep link, `/sso-callback`, the built JavaScript asset, API health, and signed-out state.
 
-The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Verify Google sign-in, buddy photos, audio, cleanup and stale-token rejection. Search from two accounts with different preferred languages and durations. Verify an immediate match and the shorter duration on both phones.
+The mobile checks used emulation and signed Clerk fixtures. The [live acceptance checks](BACKEND-HANDOFF.md#live-acceptance) on two signed-in phones are pending. Verify Google sign-in, buddy photos, audio, cleanup and stale-token rejection. Search from two accounts with different preferred languages and durations. Verify an immediate match and the shorter duration on both phones.
 
 The profile-loading fix shows a spinner during session restoration and profile fetches. It accepts older responses that omit buddy availability and retries a transient profile read once. Chromium with a Clerk test adapter verified reload and retry. The exact failed response from the live report was unavailable.

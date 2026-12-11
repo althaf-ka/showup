@@ -89,6 +89,42 @@ export function Identity({ person, local, status }: { person: AvatarPerson; loca
   );
 }
 
+export function Overflow({ label, trigger, children, className = "" }: {
+  label: string; trigger: ReactNode; children: ReactNode; className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Element && !container.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  return (
+    <div className={`overflow ${className}`} ref={container} onBlur={(event) => {
+      const next = event.relatedTarget;
+      if (next instanceof Element && !event.currentTarget.contains(next)) setOpen(false);
+    }} onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open || (event.target instanceof Element && event.target.closest("dialog"))) return;
+      event.preventDefault();
+      setOpen(false);
+      toggle.current?.focus();
+    }}>
+      <button type="button" className="icon-button" ref={toggle} aria-label={label}
+        aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}>
+        {trigger}
+      </button>
+      <div id={id} className="overflow-actions" hidden={!open}>{children}</div>
+    </div>
+  );
+}
+
 export function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
